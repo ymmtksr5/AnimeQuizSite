@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3択クイズ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <!-- 右上のポイント表示ボタン（クリックで両替画面を開く） -->
+    <div class="points-header">
+      <button id="points-display" class="points-badge" title="クリックしてポイントを両替">🏆 0 P</button>
+    </div>
+
+    <!-- スタート画面（ホーム画面） -->
+    <div id="start-screen">
+      <h1>3択クイズ</h1>
+      <p>好きなジャンルを選んで挑戦しよう！</p>
+
+      <!-- ★ 現在のランク・称号表示 -->
+      <div class="rank-box">
+        <div id="rank-badge" class="rank-badge">🌱 ビギナー</div>
+        <div id="title-name" class="title-name">称号：「芽生えのチャレンジャー」</div>
+        <div id="next-rank-info" class="next-rank-info">次のランクまで：あと 10 P 使用</div>
+      </div>
+
+      <!-- 使用済みポイントの表示欄 -->
+      <div class="used-points-box">
+        使用済みポイント：<strong id="used-points-display">0 P</strong>
+      </div>
+
+      <button id="start-btn" class="btn">ジャンルを選んでスタート</button>
+      <button id="daily-btn" class="btn daily-btn">📅 デイリークイズ（1日1回限定）</button>
+      <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button>
+    </div>
+
+    <!-- ジャンル選択画面 -->
+    <div id="genre-screen" class="hidden">
+      <h2>ジャンルを選んでください</h2>
+      <div id="genre-buttons"></div>
+      <button id="back-to-start-btn" class="btn back-btn">戻る</button>
+    </div>
+
+    <!-- クイズ画面 -->
+    <div id="quiz-screen" class="hidden">
+      <div class="timer-container">
+        <div id="timer-bar" class="timer-bar"></div>
+      </div>
+
+      <p id="genre-label" style="color: #666; font-size: 14px; margin-bottom: 5px;"></p>
+      <h2 id="question-text">ここに問題文が表示されます</h2>
+      <div id="choices-container">
+        <button class="choice-btn btn"></button>
+        <button class="choice-btn btn"></button>
+        <button class="choice-btn btn"></button>
+      </div>
+      <p id="feedback" class="feedback"></p>
+      <button id="next-btn" class="btn hidden">次の問題へ</button>
+    </div>
+
+    <!-- 結果画面 -->
+    <div id="result-screen" class="hidden">
+      <h2>クイズ終了！</h2>
+      <p id="score-text"></p>
+      <p id="point-reward-text" style="font-weight: bold; color: #d97706; margin: 10px 0;"></p>
+      <button id="restart-btn" class="btn">ジャンル選びに戻る</button>
+    </div>
+  </div>
+
+  <!-- ポイント両替モーダル（ポップアップ画面） -->
+  <div id="exchange-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3>💱 ポイント両替</h3>
+      <p>両替をしますか？</p>
+      <p style="font-size: 14px; color: #555;">現在の所持ポイント：<strong id="modal-current-points">0 P</strong></p>
+
+      <div class="exchange-input-group">
+        <input type="number" id="exchange-amount" min="1" placeholder="両替するポイント数を入力">
+        <span>P</span>
+      </div>
+      <p id="exchange-error" style="color: #dc3545; font-size: 13px; min-height: 20px; margin: 5px 0;"></p>
+
+      <button id="confirm-exchange-btn" class="btn">両替する</button>
+      <button id="close-modal-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
+    </div>
+  </div>
+
+  <script src="questions.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+body {
+  font-family: sans-serif;
+  background-color: #f4f7f6;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  margin: 0;
+}
+
+.container {
+  background: white;
+  padding: 30px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  width: 90%;
+  max-width: 500px;
+  text-align: center;
+}
+
+.hidden {
+  display: none;
+}
+
+.btn {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  margin: 10px 0;
+  font-size: 16px;
+  border: none;
+  border-radius: 8px;
+  background-color: #007bff;
+  color: white;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.btn:hover {
+  background-color: #0056b3;
+}
+
+.choice-btn {
+  background-color: #e9ecef;
+  color: #333;
+}
+
+.choice-btn:hover {
+  background-color: #dde2e6;
+}
+
+.choice-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.95; /* 色がはっきり見えるように調整 */
+}
+
+.feedback {
+  font-size: 20px;
+  font-weight: bold;
+  margin: 15px 0;
+  min-height: 30px;
+}
+
+#next-btn {
+  background-color: #28a745;
+}
+
+#next-btn:hover {
+  background-color: #218838;
+}
+
+/* --- 制限時間ゲージのデザイン --- */
+.timer-container {
+  width: 100%;
+  height: 12px;
+  background-color: #e0e0e0;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 15px;
+}
+
+.timer-bar {
+  width: 100%;
+  height: 100%;
+  background-color: #28a745; /* 最初は緑色 */
+  transition: background-color 0.3s;
+}
+
+/* --- 戻るボタンのデザイン --- */
+.back-btn {
+  background-color: #6c757d;
+  margin-top: 20px; /* 上のジャンルボタンと少し余白をあける */
+}
+
+.back-btn:hover {
+  background-color: #5a6268;
+}
+
+/* --- デイリークイズボタンのデザイン --- */
+.daily-btn {
+  background-color: #fd7e14;
+  margin-top: 15px;
+}
+
+.daily-btn:hover {
+  background-color: #e36a09;
+}
+
+/* --- デイリークイズ挑戦済みのデザイン --- */
+.daily-btn:disabled {
+  background-color: #adb5bd;
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+/* --- 右上のポイント表示デザイン --- */
+.points-header {
+  display: flex;
+  justify-content: flex-end; /* 右寄せにする */
+  margin-bottom: 10px;
+}
+
+.points-badge {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 2px solid #ffeeba;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-weight: bold;
+  font-size: 16px;
+}
+
+/* --- テスト用リセットボタンのデザイン --- */
+.reset-btn {
+  margin-top: 25px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #dc3545;
+  background-color: transparent;
+  border: 1px dashed #dc3545;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.reset-btn:hover {
+  background-color: #f8d7da;
+}
+
+/* --- 右上のポイントボタンのホバー演出 --- */
+.points-badge {
+  cursor: pointer;
+  transition: transform 0.1s, background-color 0.2s;
+}
+
+.points-badge:hover {
+  background-color: #ffe8a1;
+  transform: scale(1.05);
+}
+
+/* --- ホーム画面の使用済みポイント表示 --- */
+.used-points-box {
+  background-color: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 15px;
+  font-size: 15px;
+  color: #495057;
+}
+
+/* --- 両替モーダル（ポップアップ）のデザイン --- */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+/* hiddenクラスがついているときはモーダルを確実に非表示にする */
+.modal-overlay.hidden {
+  display: none;
+}
+
+.modal-content {
+  background: white;
+  padding: 25px;
+  border-radius: 12px;
+  width: 85%;
+  max-width: 360px;
+  text-align: center;
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+}
+
+.exchange-input-group {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 15px 0 5px;
+}
+
+.exchange-input-group input {
+  width: 180px;
+  padding: 10px;
+  font-size: 16px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  text-align: right;
+}
+
+/* --- ランク・称号表示カードのデザイン --- */
+.rank-box {
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+  border: 1px solid #ced4da;
+  border-radius: 10px;
+  padding: 12px 15px;
+  margin-bottom: 12px;
+}
+
+.rank-badge {
+  display: inline-block;
+  background-color: #343a40;
+  color: #fff;
+  font-weight: bold;
+  font-size: 15px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+
+.title-name {
+  font-size: 15px;
+  font-weight: bold;
+  color: #212529;
+  margin-bottom: 4px;
+}
+
+.next-rank-info {
+  font-size: 12px;
+  color: #6c757d;
+}
