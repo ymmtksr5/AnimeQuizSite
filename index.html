@@ -8,17 +8,32 @@
 </head>
 <body>
   <div class="container">
-    <!-- 右上のポイント表示ボタン（クリックで両替画面を開く） -->
-    <div class="points-header">
+    <!-- 右上のポイント表示ボタン -->
+    <div id="points-header" class="points-header hidden">
       <button id="points-display" class="points-badge" title="クリックしてポイントを両替">🏆 0 P</button>
     </div>
 
-    <!-- スタート画面（ホーム画面） -->
-    <div id="start-screen">
-      <h1>3択クイズ</h1>
-      <p>好きなジャンルを選んで挑戦しよう！</p>
+    <!-- ★ 0. 最初の名前登録画面（未登録のときだけ最初に表示） -->
+    <div id="name-setup-screen">
+      <h1>3択クイズへようこそ！</h1>
+      <p>ランキングに表示されるあなたの名前を決めてください。</p>
+      <div class="name-setup-box">
+        <input type="text" id="initial-name-input" maxlength="12" placeholder="名前を入力（1〜12文字）">
+        <button id="confirm-initial-name-btn" class="btn">この名前ではじめる</button>
+      </div>
+    </div>
 
-      <!-- ★ 現在のランク・称号表示 -->
+    <!-- 1. スタート画面（ホーム画面） -->
+    <div id="start-screen" class="hidden">
+      <h1>3択クイズ</h1>
+
+      <!-- ★ 現在のプレイヤー名表示＆変更ボタン -->
+      <div class="current-player-bar">
+        <span>プレイヤー：<strong id="display-player-name">ゲスト</strong></span>
+        <button id="change-name-btn" class="small-btn">✏️ 名前を変更</button>
+      </div>
+
+      <!-- 現在のランク・称号表示 -->
       <div class="rank-box">
         <div id="rank-badge" class="rank-badge">🌱 ビギナー</div>
         <div id="title-name" class="title-name">称号：「芽生えのチャレンジャー」</div>
@@ -32,17 +47,20 @@
 
       <button id="start-btn" class="btn">ジャンルを選んでスタート</button>
       <button id="daily-btn" class="btn daily-btn">📅 デイリークイズ（1日1回限定）</button>
-      <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button>
+      <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
+
+      <!-- 公開時はコメントアウト推奨 -->
+      <!-- <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button> -->
     </div>
 
-    <!-- ジャンル選択画面 -->
+    <!-- 2. ジャンル選択画面 -->
     <div id="genre-screen" class="hidden">
       <h2>ジャンルを選んでください</h2>
       <div id="genre-buttons"></div>
       <button id="back-to-start-btn" class="btn back-btn">戻る</button>
     </div>
 
-    <!-- クイズ画面 -->
+    <!-- 3. クイズ画面 -->
     <div id="quiz-screen" class="hidden">
       <div class="timer-container">
         <div id="timer-bar" class="timer-bar"></div>
@@ -59,7 +77,7 @@
       <button id="next-btn" class="btn hidden">次の問題へ</button>
     </div>
 
-    <!-- 結果画面 -->
+    <!-- 4. 結果画面 -->
     <div id="result-screen" class="hidden">
       <h2>クイズ終了！</h2>
       <p id="score-text"></p>
@@ -68,7 +86,7 @@
     </div>
   </div>
 
-  <!-- ポイント両替モーダル（ポップアップ画面） -->
+  <!-- ポイント両替モーダル -->
   <div id="exchange-modal" class="modal-overlay hidden">
     <div class="modal-content">
       <h3>💱 ポイント両替</h3>
@@ -85,6 +103,34 @@
       <button id="close-modal-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
     </div>
   </div>
+
+  <!-- ランキングモーダル -->
+  <div id="ranking-modal" class="modal-overlay hidden">
+    <div class="modal-content ranking-modal-content">
+      <h3>👑 所持ポイントランキング</h3>
+      <p style="font-size: 13px; color: #666; margin-bottom: 10px;">ポイントを貯めて上位を目指そう！</p>
+      <ul id="ranking-list" class="ranking-list"></ul>
+      <button id="close-ranking-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ★ 名前変更モーダル -->
+  <div id="name-change-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3>✏️ プレイヤー名の変更</h3>
+      <p style="font-size: 14px; color: #555;">新しい名前を入力してください（1〜12文字）</p>
+      <div class="exchange-input-group">
+        <input type="text" id="new-name-input" maxlength="12" placeholder="新しい名前" style="text-align: center; width: 220px;">
+      </div>
+      <p id="name-change-error" style="color: #dc3545; font-size: 13px; min-height: 20px; margin: 5px 0;"></p>
+      <button id="confirm-name-change-btn" class="btn">変更する</button>
+      <button id="close-name-modal-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
+    </div>
+  </div>
+
+   <!-- ★ この2行が必ず「questions.js」「script.js」より上に必要です！ -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <script src="questions.js"></script>
   <script src="script.js"></script>

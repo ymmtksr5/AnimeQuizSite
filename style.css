@@ -245,3 +245,118 @@ body {
   font-size: 12px;
   color: #6c757d;
 }
+
+/* --- プレイヤー名入力欄のデザイン --- */
+.player-name-box {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 15px;
+  font-size: 14px;
+}
+
+.player-name-box input {
+  padding: 6px 10px;
+  font-size: 14px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  width: 160px;
+}
+
+.small-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  background-color: #17a2b8;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.small-btn:hover {
+  background-color: #138496;
+}
+
+/* --- ランキングボタンのデザイン --- */
+.ranking-btn {
+  background-color: #6f42c1;
+}
+
+.ranking-btn:hover {
+  background-color: #59339d;
+}
+
+/* --- ランキング一覧のデザイン --- */
+.ranking-modal-content {
+  max-width: 400px;
+}
+
+.ranking-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.ranking-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e9ecef;
+  font-size: 15px;
+}
+
+/* 自分のランキング行を目立たせる */
+.ranking-item.is-me {
+  background-color: #fff3cd;
+  font-weight: bold;
+  border-radius: 6px;
+  border: 1px solid #ffeeba;
+}
+
+.ranking-rank {
+  width: 45px;
+  font-weight: bold;
+}
+
+.ranking-name {
+  flex: 1;
+}
+
+.ranking-points {
+  font-weight: bold;
+  color: #d97706;
+}
+
+/* --- 最初の名前登録画面のデザイン --- */
+.name-setup-box {
+  margin-top: 20px;
+}
+
+.name-setup-box input {
+  width: 85%;
+  padding: 12px;
+  font-size: 16px;
+  border: 2px solid #007bff;
+  border-radius: 8px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+/* --- ホーム画面のプレイヤー名表示バー --- */
+.current-player-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #e7f3ff;
+  border: 1px solid #b8daff;
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  font-size: 15px;
+  color: #004085;
+}
