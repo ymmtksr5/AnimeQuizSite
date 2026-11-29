@@ -31,6 +31,17 @@ const RANK_TIERS = [
   { requiredUsed: 1000, icon: "🌟", rankName: "アルティメット", title: "究極のクイズ王" }
 ];
 
+// ★ ショップで販売する背景スキン一覧（※色や価格は自由に変更できます）
+const SHOP_SKINS = [
+  { id: "default",  name: "デフォルト（白グレー）", price: 0,  bg: "#f4f7f6" },
+  { id: "skyblue",  name: "スカイブルー",           price: 5,  bg: "linear-gradient(135deg, #a1c4fd 0%, #c2e9fb 100%)" },
+  { id: "sunset",   name: "サンセットオレンジ",     price: 10, bg: "linear-gradient(135deg, #f6d365 0%, #fda085 100%)" },
+  { id: "forest",   name: "フォレストグリーン",     price: 15, bg: "linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)" },
+  { id: "lavender", name: "ラベンダーミスト",       price: 25, bg: "linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)" },
+  { id: "gold",     name: "ロイヤルゴールド",       price: 40, bg: "linear-gradient(135deg, #fddb92 0%, #d1fdff 100%)" },
+  { id: "galaxy",   name: "ミッドナイトギャラクシー", price: 60, bg: "linear-gradient(135deg, #30cfd0 0%, #330867 100%)" }
+];
+
 let selectedQuestions = [];
 let currentQuestionIndex = 0;
 let score = 0;
@@ -64,6 +75,8 @@ const resultScreen = document.getElementById("result-screen");
 
 const startBtn = document.getElementById("start-btn");
 const dailyBtn = document.getElementById("daily-btn");
+const shopBtn = document.getElementById("shop-btn");
+const skinBtn = document.getElementById("skin-btn");
 const rankingBtn = document.getElementById("ranking-btn");
 const resetDataBtn = document.getElementById("reset-data-btn");
 const genreButtonsContainer = document.getElementById("genre-buttons");
@@ -89,226 +102,378 @@ const rankingModal = document.getElementById("ranking-modal");
 const rankingList = document.getElementById("ranking-list");
 const closeRankingBtn = document.getElementById("close-ranking-btn");
 
-// プレイヤー固有のIDを取得・生成する関数
-function getUserId() {
-  let uid = localStorage.getItem("quizUserId");
-  if (!uid) {
-    uid = "user_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
-    localStorage.setItem("quizUserId", uid);
+// ショップ＆スキンモーダルの要素
+const shopModal = document.getElementById("shop-modal");
+const shopCurrentPoints = document.getElementById("shop-current-points");
+const shopList = document.getElementById("shop-list");
+const closeShopBtn = document.getElementById("close-shop-btn");
+
+const skinModal = document.getElementById("skin-modal");
+const skinList = document.getElementById("skin-list");
+const closeSkinBtn = document.getElementById("close-skin-btn");
+
+// ==========================================
+// ★ スキン管理機能（購入・所持・背景適用）
+// ==========================================
+function getOwnedSkins() {
+  const saved = localStorage.getItem("quizOwnedSkins");
+  if (!saved) {
+    return ["default"];
   }
-  return uid;
+  return JSON.parse(saved);
 }
 
-// クラウド（Firestore）に自分の最新スコアと名前を送信する関数
-function syncScoreToCloud() {
-  const name = getPlayerName();
-  if (!name) return;
+function saveOwnedSkins(list) {
+  localStorage.setItem("quizOwnedSkins", JSON.stringify(list));
+}
 
-  const uid = getUserId();
-  const points = getPoints();
+function getEquippedSkinId() {
+  return localStorage.getItem("quizEquippedSkin") || "default";
+}
 
-  db.collection("ranking").doc(uid).set({
-    name: name,
-    points: points,
-    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  }).catch(error => {
-    console.error("ランキング同期エラー:", error);
+function applySkin(skinId) {
+  const target = SHOP_SKINS.find(s => s.id === skinId) || SHOP_SKINS[0];
+  document.body.style.background = target.bg;
+  localStorage.setItem("quizEquippedSkin", target.id);
+}
+
+// ショップ画面を描画する関数
+function renderShop() {
+  const current = getPoints();
+  const owned = getOwnedSkins();
+  shopCurrentPoints.textContent = current + " P";
+  shopList.innerHTML = "";
+
+  SHOP_SKINS.forEach(skin => {
+    if (skin.price === 0) return; // 無料デフォルトはショップに表示しない
+
+    const isOwned = owned.includes(skin.id);
+    const card = document.createElement("div");
+    card.className = "skin-card";
+
+    const info = document.createElement("div");
+    info.className = "skin-info";
+
+    const preview = document.createElement("div");
+    preview.className = "skin-preview";
+    preview.style.background = skin.bg;
+
+    const textWrap = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "skin-title";
+    title.textContent = skin.name;
+
+    const price = document.createElement("div");
+    price.className = "skin-price";
+    price.textContent = "価格：" + skin.price + " P";
+
+    textWrap.appendChild(title);
+    textWrap.appendChild(price);
+    info.appendChild(preview);
+    info.appendChild(textWrap);
+
+    const btn = document.createElement("button");
+    btn.className = "skin-action-btn";
+
+    if (isOwned) {
+      btn.textContent = "購入済み";
+      btn.classList.add("owned");
+      btn.disabled = true;
+    } else if (current < skin.price) {
+      btn.textContent = "ポイント不足";
+      btn.disabled = true;
+    } else {
+      btn.textContent = "購入する";
+      btn.addEventListener("click", () => buySkin(skin));
+    }
+
+    card.appendChild(info);
+    card.appendChild(btn);
+    shopList.appendChild(card);
   });
 }
 
-// プレイヤー名の取得
-function getPlayerName() {
-  return localStorage.getItem("quizPlayerName") || "";
-}
-
-// 初期画面の振り分け
-function initScreenByPlayerName() {
-  const savedName = getPlayerName();
-  if (!savedName) {
-    nameSetupScreen.classList.remove("hidden");
-    startScreen.classList.add("hidden");
-    pointsHeader.classList.add("hidden");
-  } else {
-    displayPlayerName.textContent = savedName;
-    nameSetupScreen.classList.add("hidden");
-    startScreen.classList.remove("hidden");
-    pointsHeader.classList.remove("hidden");
-    syncScoreToCloud();
-  }
-}
-
-// 最初の画面で「この名前ではじめる」を押したとき
-confirmInitialNameBtn.addEventListener("click", () => {
-  const name = initialNameInput.value.trim();
-  if (!name) {
-    alert("名前を入力してください！");
+// スキンを購入する処理（所持Pを減らし、使用済みPを増やす）
+function buySkin(skin) {
+  const current = getPoints();
+  if (current < skin.price) {
+    alert("ポイントが足りません！");
     return;
   }
-  localStorage.setItem("quizPlayerName", name);
-  displayPlayerName.textContent = name;
-  nameSetupScreen.classList.add("hidden");
-  startScreen.classList.remove("hidden");
-  pointsHeader.classList.remove("hidden");
-  syncScoreToCloud();
-});
 
-// ホーム画面の「✏️ 名前を変更」を押したとき
-changeNameBtn.addEventListener("click", () => {
-  newNameInput.value = getPlayerName();
-  nameChangeError.textContent = "";
-  nameChangeModal.classList.remove("hidden");
-});
+  const prevUsed = getUsedPoints();
+  const prevRankIndex = getRankStatus(prevUsed).index;
 
-closeNameModalBtn.addEventListener("click", () => {
-  nameChangeModal.classList.add("hidden");
-});
+  const newCurrent = current - skin.price;
+  const newUsed = prevUsed + skin.price;
 
-// 名前変更モーダルで「変更する」を押したとき
-confirmNameChangeBtn.addEventListener("click", () => {
-  const newName = newNameInput.value.trim();
-  if (!newName) {
-    nameChangeError.textContent = "1文字以上の名前を入力してください。";
-    return;
-  }
-  localStorage.setItem("quizPlayerName", newName);
-  displayPlayerName.textContent = newName;
-  nameChangeModal.classList.add("hidden");
-  syncScoreToCloud();
-  alert("プレイヤー名を「" + newName + "」に変更しました！");
-});
+  localStorage.setItem("quizUserPoints", newCurrent);
+  localStorage.setItem("quizUsedPoints", newUsed);
 
-// 現在の所持ポイントを取得する関数
-function getPoints() {
-  return Number(localStorage.getItem("quizUserPoints")) || 0;
-}
-
-// 使用済みポイントを取得する関数
-function getUsedPoints() {
-  return Number(localStorage.getItem("quizUsedPoints")) || 0;
-}
-
-// 累計使用済みポイントから現在のランクと次のランク情報を返す関数
-function getRankStatus(usedPoints) {
-  let currentIndex = 0;
-  for (let i = 0; i < RANK_TIERS.length; i++) {
-    if (usedPoints >= RANK_TIERS[i].requiredUsed) {
-      currentIndex = i;
-    }
+  const owned = getOwnedSkins();
+  if (!owned.includes(skin.id)) {
+    owned.push(skin.id);
+    saveOwnedSkins(owned);
   }
 
-  const currentRank = RANK_TIERS[currentIndex];
-  const nextRank = RANK_TIERS[currentIndex + 1] || null;
-
-  return {
-    index: currentIndex,
-    current: currentRank,
-    next: nextRank,
-    pointsToNext: nextRank ? Math.max(0, nextRank.requiredUsed - usedPoints) : 0
-  };
-}
-
-// ランク・称号の表示を更新する関数
-function updateRankDisplay() {
-  const used = getUsedPoints();
-  const status = getRankStatus(used);
-
-  rankBadge.textContent = status.current.icon + " " + status.current.rankName;
-  titleName.textContent = "称号：「" + status.current.title + "」";
-
-  if (status.next) {
-    nextRankInfo.textContent = "次のランク（" + status.next.rankName + "）まで：あと " + status.pointsToNext + " P 使用";
-  } else {
-    nextRankInfo.textContent = "✨ 最高ランクに到達しました！";
-  }
-}
-
-// ポイントを追加して保存・表示更新する関数
-function addPoints(amount) {
-  const updated = getPoints() + amount;
-  localStorage.setItem("quizUserPoints", updated);
+  // 買ったスキンをすぐに適用する
+  applySkin(skin.id);
   updatePointsDisplay();
   syncScoreToCloud();
-}
+  renderShop();
 
-// 右上の所持ポイント・使用済みポイント・ランク表示を更新する関数
-function updatePointsDisplay() {
-  pointsDisplay.textContent = "🏆 " + getPoints() + " P";
-  usedPointsDisplay.textContent = getUsedPoints() + " P";
-  updateRankDisplay();
-}
-
-// 今日の日付を "YYYY-MM-DD" の文字列で取得する関数
-function getTodayString() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return year + "-" + month + "-" + day;
-}
-
-// デイリークイズのボタン状態を更新する関数
-function updateDailyButtonState() {
-  const lastPlayedDate = localStorage.getItem("dailyQuizPlayedDate");
-  const today = getTodayString();
-
-  if (lastPlayedDate === today) {
-    dailyBtn.disabled = true;
-    dailyBtn.textContent = "✅ 本日のデイリークイズは挑戦済み（また明日！）";
+  const newRankStatus = getRankStatus(newUsed);
+  if (newRankStatus.index > prevRankIndex) {
+    alert(
+      "「" + skin.name + "」を購入して適用しました！（" + skin.price + " P 使用）\n" +
+      "🎉 ランクアップ＆新しい称号をゲット！\n" +
+      "ランク：" + newRankStatus.current.icon + " " + newRankStatus.current.rankName + "\n" +
+      "称号：「" + newRankStatus.current.title + "」"
+    );
   } else {
-    dailyBtn.disabled = false;
-    dailyBtn.textContent = "📅 デイリークイズ（1日1回限定）";
+    alert("「" + skin.name + "」を購入して背景に適用しました！（使用済みポイント +" + skin.price + " P）");
   }
 }
 
-// ページを開いたときに表示を初期化
+// スキン着せ替え画面を描画する関数
+function renderSkinSelector() {
+  const owned = getOwnedSkins();
+  const equippedId = getEquippedSkinId();
+  skinList.innerHTML = "";
+
+  SHOP_SKINS.forEach(skin => {
+    if (!owned.includes(skin.id)) return; // 持っているスキンだけ表示
+
+    const isEquipped = (skin.id === equippedId);
+    const card = document.createElement("div");
+    card.className = "skin-card";
+
+    const info = document.createElement("div");
+    info.className = "skin-info";
+
+    const preview = document.createElement("div");
+    preview.className = "skin-preview";
+    preview.style.background = skin.bg;
+
+    const title = document.createElement("div");
+    title.className = "skin-title";
+    title.textContent = skin.name;
+
+    info.appendChild(preview);
+    info.appendChild(title);
+
+    const btn = document.createElement("button");
+    btn.className = "skin-action-btn";
+
+    if (isEquipped) {
+      btn.textContent = "適用中";
+      btn.classList.add("equipped");
+      btn.disabled = true;
+    } else {
+      btn.textContent = "選択する";
+      btn.addEventListener("click", () => {
+        applySkin(skin.id);
+        renderSkinSelector();
+});
+}
+card.appendChild(info);
+card.appendChild(btn);
+skinList.appendChild(card);
+});
+}
+// ショップ＆スキンボタンの開閉イベント
+shopBtn.addEventListener("click", () => {
+renderShop();
+shopModal.classList.remove("hidden");
+});
+closeShopBtn.addEventListener("click", () => {
+shopModal.classList.add("hidden");
+});
+skinBtn.addEventListener("click", () => {
+renderSkinSelector();
+skinModal.classList.remove("hidden");
+});
+closeSkinBtn.addEventListener("click", () => {
+skinModal.classList.add("hidden");
+});
+// ==========================================
+// ユーザーID・クラウド同期・プレイヤー名管理
+// ==========================================
+function getUserId() {
+let uid = localStorage.getItem("quizUserId");
+if (!uid) {
+uid = "user_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+localStorage.setItem("quizUserId", uid);
+}
+return uid;
+}
+// クラウド（Firestore）に合計ポイント（所持＋使用）と名前を送信する関数
+function syncScoreToCloud() {
+const name = getPlayerName();
+if (!name) return;
+const uid = getUserId();
+const totalPoints = getPoints() + getUsedPoints();
+db.collection("ranking").doc(uid).set({
+name: name,
+points: totalPoints,
+updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+}).catch(error => {
+console.error("ランキング同期エラー:", error);
+});
+}
+function getPlayerName() {
+return localStorage.getItem("quizPlayerName") || "";
+}
+function initScreenByPlayerName() {
+const savedName = getPlayerName();
+if (!savedName) {
+nameSetupScreen.classList.remove("hidden");
+startScreen.classList.add("hidden");
+pointsHeader.classList.add("hidden");
+} else {
+displayPlayerName.textContent = savedName;
+nameSetupScreen.classList.add("hidden");
+startScreen.classList.remove("hidden");
+pointsHeader.classList.remove("hidden");
+syncScoreToCloud();
+}
+}
+confirmInitialNameBtn.addEventListener("click", () => {
+const name = initialNameInput.value.trim();
+if (!name) {
+alert("名前を入力してください！");
+return;
+}
+localStorage.setItem("quizPlayerName", name);
+displayPlayerName.textContent = name;
+nameSetupScreen.classList.add("hidden");
+startScreen.classList.remove("hidden");
+pointsHeader.classList.remove("hidden");
+syncScoreToCloud();
+});
+changeNameBtn.addEventListener("click", () => {
+newNameInput.value = getPlayerName();
+nameChangeError.textContent = "";
+nameChangeModal.classList.remove("hidden");
+});
+closeNameModalBtn.addEventListener("click", () => {
+nameChangeModal.classList.add("hidden");
+});
+confirmNameChangeBtn.addEventListener("click", () => {
+const newName = newNameInput.value.trim();
+if (!newName) {
+nameChangeError.textContent = "1文字以上の名前を入力してください。";
+return;
+}
+localStorage.setItem("quizPlayerName", newName);
+displayPlayerName.textContent = newName;
+nameChangeModal.classList.add("hidden");
+syncScoreToCloud();
+alert("プレイヤー名を「" + newName + "」に変更しました！");
+});
+function getPoints() {
+return Number(localStorage.getItem("quizUserPoints")) || 0;
+}
+function getUsedPoints() {
+return Number(localStorage.getItem("quizUsedPoints")) || 0;
+}
+function getRankStatus(usedPoints) {
+let currentIndex = 0;
+for (let i = 0; i < RANK_TIERS.length; i++) {
+if (usedPoints >= RANK_TIERS[i].requiredUsed) {
+currentIndex = i;
+}
+}
+const currentRank = RANK_TIERS[currentIndex];
+const nextRank = RANK_TIERS[currentIndex + 1] || null;
+return {
+index: currentIndex,
+current: currentRank,
+next: nextRank,
+pointsToNext: nextRank ? Math.max(0, nextRank.requiredUsed - usedPoints) : 0
+};
+}
+function updateRankDisplay() {
+const used = getUsedPoints();
+const status = getRankStatus(used);
+rankBadge.textContent = status.current.icon + " " + status.current.rankName;
+titleName.textContent = "称号：「" + status.current.title + "」";
+if (status.next) {
+nextRankInfo.textContent = "次のランク（" + status.next.rankName + "）まで：あと " + status.pointsToNext + " P 使用";
+} else {
+nextRankInfo.textContent = "✨ 最高ランクに到達しました！";
+}
+}
+function addPoints(amount) {
+const updated = getPoints() + amount;
+localStorage.setItem("quizUserPoints", updated);
+updatePointsDisplay();
+syncScoreToCloud();
+}
+function updatePointsDisplay() {
+pointsDisplay.textContent = "🏆 " + getPoints() + " P";
+usedPointsDisplay.textContent = getUsedPoints() + " P";
+updateRankDisplay();
+}
+function getTodayString() {
+const now = new Date();
+const year = now.getFullYear();
+const month = String(now.getMonth() + 1).padStart(2, "0");
+const day = String(now.getDate()).padStart(2, "0");
+return year + "-" + month + "-" + day;
+}
+function updateDailyButtonState() {
+const lastPlayedDate = localStorage.getItem("dailyQuizPlayedDate");
+const today = getTodayString();
+if (lastPlayedDate === today) {
+dailyBtn.disabled = true;
+dailyBtn.textContent = "✅ 本日のデイリークイズは挑戦済み（また明日！）";
+} else {
+dailyBtn.disabled = false;
+dailyBtn.textContent = "📅 デイリークイズ（1日1回限定）";
+}
+}
+// ページを開いたときに表示とスキンを初期化
+applySkin(getEquippedSkinId());
 initScreenByPlayerName();
 updatePointsDisplay();
 updateDailyButtonState();
-
-// ランキングボタンを押したとき → クラウドから最新ランキングを取得して表示
+// ランキングボタンを押したとき
 rankingBtn.addEventListener("click", () => {
-  rankingModal.classList.remove("hidden");
-  renderGlobalRanking();
+syncScoreToCloud();
+rankingModal.classList.remove("hidden");
+renderGlobalRanking();
 });
-
 closeRankingBtn.addEventListener("click", () => {
-  rankingModal.classList.add("hidden");
+rankingModal.classList.add("hidden");
 });
-
-// クラウド（Firestore）から全プレイヤーのデータを取得してランキング表示する関数
 function renderGlobalRanking() {
-  rankingList.innerHTML = "<li style='text-align:center; padding:15px;'>ランキングを読み込み中...</li>";
-
-  const myUid = getUserId();
-
-  db.collection("ranking")
-    .orderBy("points", "desc")
-    .limit(50)
-    .get()
-    .then(snapshot => {
-      rankingList.innerHTML = "";
-
-      if (snapshot.empty) {
-        rankingList.innerHTML = "<li style='text-align:center; padding:15px;'>まだランキングデータがありません</li>";
-        return;
-      }
-
-      let rankIndex = 0;
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        const isMe = (doc.id === myUid);
-
-        const li = document.createElement("li");
-        li.classList.add("ranking-item");
-        if (isMe) {
-          li.classList.add("is-me");
-        }
-
-        const rankNum = rankIndex + 1;
-        let rankDisplay = rankNum + "位";
-        if (rankNum === 1) rankDisplay = "🥇 1位";
-        if (rankNum === 2) rankDisplay = "🥈 2位";
-        if (rankNum === 3) rankDisplay = "🥉 3位";
+rankingList.innerHTML = "ランキングを読み込み中...";
+const myUid = getUserId();
+db.collection("ranking")
+.orderBy("points", "desc")
+.limit(50)
+.get()
+.then(snapshot => {
+rankingList.innerHTML = "";
+if (snapshot.empty) {
+rankingList.innerHTML = "まだランキングデータがありません";
+return;
+}
+let rankIndex = 0;
+snapshot.forEach(doc => {
+const data = doc.data();
+const isMe = (doc.id === myUid);
+const li = document.createElement("li");
+li.classList.add("ranking-item");
+if (isMe) {
+li.classList.add("is-me");
+}
+const rankNum = rankIndex + 1;
+let rankDisplay = rankNum + "位";
+if (rankNum === 1) rankDisplay = "🥇 1位";
+if (rankNum === 2) rankDisplay = "🥈 2位";
+if (rankNum === 3) rankDisplay = "🥉 3位";
 const meLabel = isMe ? "（あなた）" : "";
 const rankSpan = document.createElement("span");
 rankSpan.className = "ranking-rank";
@@ -328,10 +493,10 @@ rankIndex++;
 })
 .catch(error => {
 console.error("ランキング取得エラー:", error);
-rankingList.innerHTML = "ランキングの読み込みに失敗しました。Firebase設定を確認してください。";
+rankingList.innerHTML = "ランキングの読み込みに失敗しました。";
 });
 }
-// 右上のポイントボタンを押したとき → 両替モーダルを開く
+// ポイント両替モーダル
 pointsDisplay.addEventListener("click", () => {
 const current = getPoints();
 modalCurrentPoints.textContent = current + " P";
@@ -340,11 +505,9 @@ exchangeAmountInput.max = current;
 exchangeError.textContent = "";
 exchangeModal.classList.remove("hidden");
 });
-// 両替モーダルの「キャンセル」を押したとき
 closeModalBtn.addEventListener("click", () => {
 exchangeModal.classList.add("hidden");
 });
-// 両替モーダルの「両替する」を押したとき
 confirmExchangeBtn.addEventListener("click", () => {
 const current = getPoints();
 const amount = Math.floor(Number(exchangeAmountInput.value));
@@ -377,7 +540,9 @@ amount + " P を両替しました！\n" +
 alert(amount + " P を両替しました！");
 }
 });
-// 配列をランダムに並び替える（シャッフル）関数
+// ==========================================
+// クイズ進行ロジック
+// ==========================================
 function shuffleArray(array) {
 const copied = [...array];
 for (let i = copied.length - 1; i > 0; i--) {
@@ -386,13 +551,11 @@ const j = Math.floor(Math.random() * (i + 1));
 }
 return copied;
 }
-// スタートボタンを押したとき → ジャンル選択画面へ
 startBtn.addEventListener("click", () => {
 startScreen.classList.add("hidden");
 genreScreen.classList.remove("hidden");
 renderGenreButtons();
 });
-// デイリークイズボタンを押したとき → 全ジャンルからランダム出題
 dailyBtn.addEventListener("click", () => {
 if (localStorage.getItem("dailyQuizPlayedDate") === getTodayString()) {
 updateDailyButtonState();
@@ -414,41 +577,33 @@ startScreen.classList.add("hidden");
 quizScreen.classList.remove("hidden");
 showQuestion();
 });
-// ジャンル選択画面の「戻る」ボタンを押したとき → スタート画面へ
 backToStartBtn.addEventListener("click", () => {
 genreScreen.classList.add("hidden");
 startScreen.classList.remove("hidden");
 updateDailyButtonState();
 });
-// ジャンルボタンを生成する関数
 function renderGenreButtons() {
 genreButtonsContainer.innerHTML = "";
 const genres = Object.keys(quizDataByGenre);
 genres.forEach(genre => {
 const btn = document.createElement("button");
 const count = quizDataByGenre[genre].length;
-const playCount = Math.min(count, GENRE_QUIZ_COUNT);
-btn.textContent = genre + "（" + playCount + "問出題 / 全" + count + "問）";
+btn.textContent = genre + " (" + count + "問)";
 btn.classList.add("btn");
 btn.addEventListener("click", () => startQuizByGenre(genre));
 genreButtonsContainer.appendChild(btn);
 });
 }
-// 選んだジャンルのクイズを開始する関数
 function startQuizByGenre(genre) {
-  isDailyMode = false;
-  // ★ シャッフルしたあと、先頭から GENRE_QUIZ_COUNT（10問）だけを取り出す
-  selectedQuestions = shuffleArray(quizDataByGenre[genre]).slice(0, GENRE_QUIZ_COUNT);
-  currentQuestionIndex = 0;
-  score = 0;
-
-  genreScreen.classList.add("hidden");
-  quizScreen.classList.remove("hidden");
-  genreLabel.textContent = "ジャンル：" + genre;
-
-  showQuestion();
+isDailyMode = false;
+selectedQuestions = shuffleArray(quizDataByGenre[genre]).slice(0, GENRE_QUIZ_COUNT);
+currentQuestionIndex = 0;
+score = 0;
+genreScreen.classList.add("hidden");
+quizScreen.classList.remove("hidden");
+genreLabel.textContent = "ジャンル：" + genre;
+showQuestion();
 }
-// 問題を表示する関数
 function showQuestion() {
 feedback.textContent = "";
 nextBtn.classList.add("hidden");
@@ -465,7 +620,6 @@ btn.style.color = "#333";
 });
 startTimer();
 }
-// タイマーを開始してゲージを減らす関数
 function startTimer() {
 clearInterval(timerInterval);
 let timeLeft = TIME_LIMIT;
@@ -487,7 +641,6 @@ handleTimeUp();
 }
 }, intervalMs);
 }
-// 正解を緑色、間違いの選択肢をすべて赤色にする関数
 function highlightAllChoices(correctIndex) {
 choiceBtns.forEach((btn, i) => {
 if (i === correctIndex) {
@@ -499,7 +652,6 @@ btn.style.color = "white";
 }
 });
 }
-// 時間切れになったときの処理
 function handleTimeUp() {
 const currentQuiz = selectedQuestions[currentQuestionIndex];
 choiceBtns.forEach(b => b.disabled = true);
@@ -508,7 +660,6 @@ feedback.textContent = "⏰ 時間切れ！";
 feedback.style.color = "red";
 nextBtn.classList.remove("hidden");
 }
-// 選択肢ボタンを押したときの処理
 choiceBtns.forEach((btn, index) => {
 btn.addEventListener("click", () => {
 clearInterval(timerInterval);
@@ -528,7 +679,6 @@ highlightAllChoices(currentQuiz.correct);
 nextBtn.classList.remove("hidden");
 });
 });
-// 「次の問題へ」ボタンを押したとき
 nextBtn.addEventListener("click", () => {
 currentQuestionIndex++;
 if (currentQuestionIndex < selectedQuestions.length) {
@@ -537,7 +687,6 @@ showQuestion();
 showResult();
 }
 });
-// 結果画面を表示する関数
 function showResult() {
 quizScreen.classList.add("hidden");
 resultScreen.classList.remove("hidden");
@@ -560,7 +709,6 @@ pointRewardText.textContent = "";
 restartBtn.textContent = "ジャンル選びに戻る";
 }
 }
-// 結果画面のボタンを押したとき
 restartBtn.addEventListener("click", () => {
 resultScreen.classList.add("hidden");
 if (isDailyMode) {
@@ -570,14 +718,16 @@ updateDailyButtonState();
 genreScreen.classList.remove("hidden");
 }
 });
-// テスト用リセットボタンが存在する場合のみ動作させる
 if (resetDataBtn) {
 resetDataBtn.addEventListener("click", () => {
 localStorage.removeItem("dailyQuizPlayedDate");
 localStorage.removeItem("quizUserPoints");
 localStorage.removeItem("quizUsedPoints");
 localStorage.removeItem("quizPlayerName");
+localStorage.removeItem("quizOwnedSkins");
+localStorage.removeItem("quizEquippedSkin");
 initialNameInput.value = "";
+applySkin("default");
 updatePointsDisplay();
 updateDailyButtonState();
 initScreenByPlayerName();
