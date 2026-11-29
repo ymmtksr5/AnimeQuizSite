@@ -12,8 +12,10 @@ apiKey: "AIzaSyACcXGT3AgQN5Lka3vGJIy_t4zMiHtsXM4",
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
-// ★ 1問あたりの制限時間（秒）
-const TIME_LIMIT = 10;
+// ★ 現在の1問あたりの制限時間（秒）※難易度によって変化する
+let currentTimeLimit = 10;
+let pendingGenre = "";       // 選択されたジャンルを一時保存
+let currentDifficulty = "";  // 選択された難易度名
 
 // ★ デイリークイズで出題する問題数
 const DAILY_QUIZ_COUNT = 5;
@@ -70,6 +72,10 @@ const closeNameModalBtn = document.getElementById("close-name-modal-btn");
 
 const startScreen = document.getElementById("start-screen");
 const genreScreen = document.getElementById("genre-screen");
+const difficultyScreen = document.getElementById("difficulty-screen");
+const selectedGenreDisplay = document.getElementById("selected-genre-display");
+const diffBtns = document.querySelectorAll(".diff-btn");
+const backToGenreBtn = document.getElementById("back-to-genre-btn");
 const quizScreen = document.getElementById("quiz-screen");
 const resultScreen = document.getElementById("result-screen");
 
@@ -78,9 +84,12 @@ const dailyBtn = document.getElementById("daily-btn");
 const shopBtn = document.getElementById("shop-btn");
 const skinBtn = document.getElementById("skin-btn");
 const rankingBtn = document.getElementById("ranking-btn");
+const feedbackBtn = document.getElementById("feedback-btn");
+const aboutBtn = document.getElementById("about-btn");
 const resetDataBtn = document.getElementById("reset-data-btn");
 const genreButtonsContainer = document.getElementById("genre-buttons");
 const backToStartBtn = document.getElementById("back-to-start-btn");
+
 const timerBar = document.getElementById("timer-bar");
 const genreLabel = document.getElementById("genre-label");
 const questionText = document.getElementById("question-text");
@@ -102,7 +111,6 @@ const rankingModal = document.getElementById("ranking-modal");
 const rankingList = document.getElementById("ranking-list");
 const closeRankingBtn = document.getElementById("close-ranking-btn");
 
-// ショップ＆スキンモーダルの要素
 const shopModal = document.getElementById("shop-modal");
 const shopCurrentPoints = document.getElementById("shop-current-points");
 const shopList = document.getElementById("shop-list");
@@ -112,15 +120,35 @@ const skinModal = document.getElementById("skin-modal");
 const skinList = document.getElementById("skin-list");
 const closeSkinBtn = document.getElementById("close-skin-btn");
 
+const feedbackModal = document.getElementById("feedback-modal");
+const feedbackCategory = document.getElementById("feedback-category");
+const feedbackMessage = document.getElementById("feedback-message");
+const feedbackError = document.getElementById("feedback-error");
+const sendFeedbackBtn = document.getElementById("send-feedback-btn");
+const closeFeedbackBtn = document.getElementById("close-feedback-btn");
+
+const aboutModal = document.getElementById("about-modal");
+const closeAboutBtn = document.getElementById("close-about-btn");
+
 // ==========================================
-// ★ スキン管理機能（購入・所持・背景適用）
+// 画面切り替えを1つにまとめる関数（画面重なり防止）
+// ==========================================
+function showOnlyScreen(targetScreen) {
+  nameSetupScreen.classList.add("hidden");
+  startScreen.classList.add("hidden");
+  genreScreen.classList.add("hidden");
+  difficultyScreen.classList.add("hidden");
+  quizScreen.classList.add("hidden");
+  resultScreen.classList.add("hidden");
+  targetScreen.classList.remove("hidden");
+}
+
+// ==========================================
+// スキン管理機能
 // ==========================================
 function getOwnedSkins() {
   const saved = localStorage.getItem("quizOwnedSkins");
-  if (!saved) {
-    return ["default"];
-  }
-  return JSON.parse(saved);
+  return saved ? JSON.parse(saved) : ["default"];
 }
 
 function saveOwnedSkins(list) {
@@ -137,7 +165,6 @@ function applySkin(skinId) {
   localStorage.setItem("quizEquippedSkin", target.id);
 }
 
-// ショップ画面を描画する関数
 function renderShop() {
   const current = getPoints();
   const owned = getOwnedSkins();
@@ -145,7 +172,7 @@ function renderShop() {
   shopList.innerHTML = "";
 
   SHOP_SKINS.forEach(skin => {
-    if (skin.price === 0) return; // 無料デフォルトはショップに表示しない
+    if (skin.price === 0) return;
 
     const isOwned = owned.includes(skin.id);
     const card = document.createElement("div");
@@ -193,7 +220,6 @@ function renderShop() {
   });
 }
 
-// スキンを購入する処理（所持Pを減らし、使用済みPを増やす）
 function buySkin(skin) {
   const current = getPoints();
   if (current < skin.price) {
@@ -204,11 +230,8 @@ function buySkin(skin) {
   const prevUsed = getUsedPoints();
   const prevRankIndex = getRankStatus(prevUsed).index;
 
-  const newCurrent = current - skin.price;
-  const newUsed = prevUsed + skin.price;
-
-  localStorage.setItem("quizUserPoints", newCurrent);
-  localStorage.setItem("quizUsedPoints", newUsed);
+  localStorage.setItem("quizUserPoints", current - skin.price);
+  localStorage.setItem("quizUsedPoints", prevUsed + skin.price);
 
   const owned = getOwnedSkins();
   if (!owned.includes(skin.id)) {
@@ -216,13 +239,12 @@ function buySkin(skin) {
     saveOwnedSkins(owned);
   }
 
-  // 買ったスキンをすぐに適用する
   applySkin(skin.id);
   updatePointsDisplay();
   syncScoreToCloud();
   renderShop();
 
-  const newRankStatus = getRankStatus(newUsed);
+  const newRankStatus = getRankStatus(prevUsed + skin.price);
   if (newRankStatus.index > prevRankIndex) {
     alert(
       "「" + skin.name + "」を購入して適用しました！（" + skin.price + " P 使用）\n" +
@@ -232,48 +254,38 @@ function buySkin(skin) {
     );
   } else {
     alert("「" + skin.name + "」を購入して背景に適用しました！（使用済みポイント +" + skin.price + " P）");
-  }
 }
-
-// スキン着せ替え画面を描画する関数
+}
 function renderSkinSelector() {
-  const owned = getOwnedSkins();
-  const equippedId = getEquippedSkinId();
-  skinList.innerHTML = "";
-
-  SHOP_SKINS.forEach(skin => {
-    if (!owned.includes(skin.id)) return; // 持っているスキンだけ表示
-
-    const isEquipped = (skin.id === equippedId);
-    const card = document.createElement("div");
-    card.className = "skin-card";
-
-    const info = document.createElement("div");
-    info.className = "skin-info";
-
-    const preview = document.createElement("div");
-    preview.className = "skin-preview";
-    preview.style.background = skin.bg;
-
-    const title = document.createElement("div");
-    title.className = "skin-title";
-    title.textContent = skin.name;
-
-    info.appendChild(preview);
-    info.appendChild(title);
-
-    const btn = document.createElement("button");
-    btn.className = "skin-action-btn";
-
-    if (isEquipped) {
-      btn.textContent = "適用中";
-      btn.classList.add("equipped");
-      btn.disabled = true;
-    } else {
-      btn.textContent = "選択する";
-      btn.addEventListener("click", () => {
-        applySkin(skin.id);
-        renderSkinSelector();
+const owned = getOwnedSkins();
+const equippedId = getEquippedSkinId();
+skinList.innerHTML = "";
+SHOP_SKINS.forEach(skin => {
+if (!owned.includes(skin.id)) return;
+const isEquipped = (skin.id === equippedId);
+const card = document.createElement("div");
+card.className = "skin-card";
+const info = document.createElement("div");
+info.className = "skin-info";
+const preview = document.createElement("div");
+preview.className = "skin-preview";
+preview.style.background = skin.bg;
+const title = document.createElement("div");
+title.className = "skin-title";
+title.textContent = skin.name;
+info.appendChild(preview);
+info.appendChild(title);
+const btn = document.createElement("button");
+btn.className = "skin-action-btn";
+if (isEquipped) {
+btn.textContent = "適用中";
+btn.classList.add("equipped");
+btn.disabled = true;
+} else {
+btn.textContent = "選択する";
+btn.addEventListener("click", () => {
+applySkin(skin.id);
+renderSkinSelector();
 });
 }
 card.appendChild(info);
@@ -281,7 +293,6 @@ card.appendChild(btn);
 skinList.appendChild(card);
 });
 }
-// ショップ＆スキンボタンの開閉イベント
 shopBtn.addEventListener("click", () => {
 renderShop();
 shopModal.classList.remove("hidden");
@@ -307,7 +318,6 @@ localStorage.setItem("quizUserId", uid);
 }
 return uid;
 }
-// クラウド（Firestore）に合計ポイント（所持＋使用）と名前を送信する関数
 function syncScoreToCloud() {
 const name = getPlayerName();
 if (!name) return;
@@ -327,13 +337,11 @@ return localStorage.getItem("quizPlayerName") || "";
 function initScreenByPlayerName() {
 const savedName = getPlayerName();
 if (!savedName) {
-nameSetupScreen.classList.remove("hidden");
-startScreen.classList.add("hidden");
+showOnlyScreen(nameSetupScreen);
 pointsHeader.classList.add("hidden");
 } else {
 displayPlayerName.textContent = savedName;
-nameSetupScreen.classList.add("hidden");
-startScreen.classList.remove("hidden");
+showOnlyScreen(startScreen);
 pointsHeader.classList.remove("hidden");
 syncScoreToCloud();
 }
@@ -346,8 +354,7 @@ return;
 }
 localStorage.setItem("quizPlayerName", name);
 displayPlayerName.textContent = name;
-nameSetupScreen.classList.add("hidden");
-startScreen.classList.remove("hidden");
+showOnlyScreen(startScreen);
 pointsHeader.classList.remove("hidden");
 syncScoreToCloud();
 });
@@ -371,6 +378,9 @@ nameChangeModal.classList.add("hidden");
 syncScoreToCloud();
 alert("プレイヤー名を「" + newName + "」に変更しました！");
 });
+// ==========================================
+// ポイント・ランク管理
+// ==========================================
 function getPoints() {
 return Number(localStorage.getItem("quizUserPoints")) || 0;
 }
@@ -433,12 +443,14 @@ dailyBtn.disabled = false;
 dailyBtn.textContent = "📅 デイリークイズ（1日1回限定）";
 }
 }
-// ページを開いたときに表示とスキンを初期化
+// 初期化実行
 applySkin(getEquippedSkinId());
 initScreenByPlayerName();
 updatePointsDisplay();
 updateDailyButtonState();
-// ランキングボタンを押したとき
+// ==========================================
+// ランキング機能
+// ==========================================
 rankingBtn.addEventListener("click", () => {
 syncScoreToCloud();
 rankingModal.classList.remove("hidden");
@@ -466,9 +478,7 @@ const data = doc.data();
 const isMe = (doc.id === myUid);
 const li = document.createElement("li");
 li.classList.add("ranking-item");
-if (isMe) {
-li.classList.add("is-me");
-}
+if (isMe) li.classList.add("is-me");
 const rankNum = rankIndex + 1;
 let rankDisplay = rankNum + "位";
 if (rankNum === 1) rankDisplay = "🥇 1位";
@@ -496,7 +506,9 @@ console.error("ランキング取得エラー:", error);
 rankingList.innerHTML = "ランキングの読み込みに失敗しました。";
 });
 }
+// ==========================================
 // ポイント両替モーダル
+// ==========================================
 pointsDisplay.addEventListener("click", () => {
 const current = getPoints();
 modalCurrentPoints.textContent = current + " P";
@@ -521,14 +533,12 @@ return;
 }
 const prevUsed = getUsedPoints();
 const prevRankIndex = getRankStatus(prevUsed).index;
-const newCurrent = current - amount;
-const newUsed = prevUsed + amount;
-localStorage.setItem("quizUserPoints", newCurrent);
-localStorage.setItem("quizUsedPoints", newUsed);
+localStorage.setItem("quizUserPoints", current - amount);
+localStorage.setItem("quizUsedPoints", prevUsed + amount);
 updatePointsDisplay();
 syncScoreToCloud();
 exchangeModal.classList.add("hidden");
-const newRankStatus = getRankStatus(newUsed);
+const newRankStatus = getRankStatus(prevUsed + amount);
 if (newRankStatus.index > prevRankIndex) {
 alert(
 amount + " P を両替しました！\n" +
@@ -541,7 +551,7 @@ alert(amount + " P を両替しました！");
 }
 });
 // ==========================================
-// クイズ進行ロジック
+// ジャンル選択 → 難易度選択 → クイズ進行ロジック
 // ==========================================
 function shuffleArray(array) {
 const copied = [...array];
@@ -552,16 +562,56 @@ const j = Math.floor(Math.random() * (i + 1));
 return copied;
 }
 startBtn.addEventListener("click", () => {
-startScreen.classList.add("hidden");
-genreScreen.classList.remove("hidden");
+showOnlyScreen(genreScreen);
 renderGenreButtons();
 });
+backToStartBtn.addEventListener("click", () => {
+showOnlyScreen(startScreen);
+updateDailyButtonState();
+});
+function renderGenreButtons() {
+genreButtonsContainer.innerHTML = "";
+const genres = Object.keys(quizDataByGenre);
+genres.forEach(genre => {
+const btn = document.createElement("button");
+const count = quizDataByGenre[genre].length;
+btn.textContent = genre + " (" + count + "問)";
+btn.classList.add("btn");
+btn.addEventListener("click", () => openDifficultyScreen(genre));
+genreButtonsContainer.appendChild(btn);
+});
+}
+function openDifficultyScreen(genre) {
+pendingGenre = genre;
+selectedGenreDisplay.textContent = "選択中のジャンル：" + genre;
+showOnlyScreen(difficultyScreen);
+}
+backToGenreBtn.addEventListener("click", () => {
+showOnlyScreen(genreScreen);
+});
+diffBtns.forEach(btn => {
+btn.addEventListener("click", () => {
+currentTimeLimit = Number(btn.dataset.time);
+currentDifficulty = btn.dataset.name;
+startQuizByGenre(pendingGenre);
+});
+});
+function startQuizByGenre(genre) {
+isDailyMode = false;
+selectedQuestions = shuffleArray(quizDataByGenre[genre]).slice(0, GENRE_QUIZ_COUNT);
+currentQuestionIndex = 0;
+score = 0;
+showOnlyScreen(quizScreen);
+genreLabel.textContent = "ジャンル：" + genre + "【" + currentDifficulty + "・" + currentTimeLimit + "秒】";
+showQuestion();
+}
 dailyBtn.addEventListener("click", () => {
 if (localStorage.getItem("dailyQuizPlayedDate") === getTodayString()) {
 updateDailyButtonState();
 return;
 }
 isDailyMode = true;
+currentTimeLimit = 10;
 let allQuestions = [];
 for (const genre in quizDataByGenre) {
 const questionsWithGenre = quizDataByGenre[genre].map(q => ({
@@ -573,41 +623,14 @@ allQuestions = allQuestions.concat(questionsWithGenre);
 selectedQuestions = shuffleArray(allQuestions).slice(0, DAILY_QUIZ_COUNT);
 currentQuestionIndex = 0;
 score = 0;
-startScreen.classList.add("hidden");
-quizScreen.classList.remove("hidden");
+showOnlyScreen(quizScreen);
 showQuestion();
 });
-backToStartBtn.addEventListener("click", () => {
-genreScreen.classList.add("hidden");
-startScreen.classList.remove("hidden");
-updateDailyButtonState();
-});
-function renderGenreButtons() {
-genreButtonsContainer.innerHTML = "";
-const genres = Object.keys(quizDataByGenre);
-genres.forEach(genre => {
-const btn = document.createElement("button");
-const count = quizDataByGenre[genre].length;
-btn.textContent = genre + " (" + count + "問)";
-btn.classList.add("btn");
-btn.addEventListener("click", () => startQuizByGenre(genre));
-genreButtonsContainer.appendChild(btn);
-});
-}
-function startQuizByGenre(genre) {
-isDailyMode = false;
-selectedQuestions = shuffleArray(quizDataByGenre[genre]).slice(0, GENRE_QUIZ_COUNT);
-currentQuestionIndex = 0;
-score = 0;
-genreScreen.classList.add("hidden");
-quizScreen.classList.remove("hidden");
-genreLabel.textContent = "ジャンル：" + genre;
-showQuestion();
-}
 function showQuestion() {
 feedback.textContent = "";
 nextBtn.classList.add("hidden");
 const currentQuiz = selectedQuestions[currentQuestionIndex];
+if (!currentQuiz) return;
 if (isDailyMode) {
 genreLabel.textContent = "📅 デイリークイズ（" + currentQuiz.originalGenre + "） - " + (currentQuestionIndex + 1) + " / " + selectedQuestions.length + "問目";
 }
@@ -622,13 +645,13 @@ startTimer();
 }
 function startTimer() {
 clearInterval(timerInterval);
-let timeLeft = TIME_LIMIT;
+let timeLeft = currentTimeLimit;
 timerBar.style.width = "100%";
 timerBar.style.backgroundColor = "#28a745";
 const intervalMs = 50;
 timerInterval = setInterval(() => {
 timeLeft -= intervalMs / 1000;
-const percentage = Math.max(0, (timeLeft / TIME_LIMIT) * 100);
+const percentage = Math.max(0, (timeLeft / currentTimeLimit) * 100);
 timerBar.style.width = percentage + "%";
 if (percentage <= 25) {
 timerBar.style.backgroundColor = "#dc3545";
@@ -654,6 +677,7 @@ btn.style.color = "white";
 }
 function handleTimeUp() {
 const currentQuiz = selectedQuestions[currentQuestionIndex];
+if (!currentQuiz) return;
 choiceBtns.forEach(b => b.disabled = true);
 highlightAllChoices(currentQuiz.correct);
 feedback.textContent = "⏰ 時間切れ！";
@@ -664,6 +688,7 @@ choiceBtns.forEach((btn, index) => {
 btn.addEventListener("click", () => {
 clearInterval(timerInterval);
 const currentQuiz = selectedQuestions[currentQuestionIndex];
+if (!currentQuiz) return;
 choiceBtns.forEach(b => b.disabled = true);
 if (index === currentQuiz.correct) {
 feedback.textContent = "⭕ 正解！";
@@ -688,8 +713,8 @@ showResult();
 }
 });
 function showResult() {
-quizScreen.classList.add("hidden");
-resultScreen.classList.remove("hidden");
+clearInterval(timerInterval);
+showOnlyScreen(resultScreen);
 scoreText.textContent = selectedQuestions.length + "問中、" + score + "問正解でした！";
 if (isDailyMode) {
 let earnedPoints = 0;
@@ -710,14 +735,16 @@ restartBtn.textContent = "ジャンル選びに戻る";
 }
 }
 restartBtn.addEventListener("click", () => {
-resultScreen.classList.add("hidden");
 if (isDailyMode) {
-startScreen.classList.remove("hidden");
+showOnlyScreen(startScreen);
 updateDailyButtonState();
 } else {
-genreScreen.classList.remove("hidden");
+showOnlyScreen(genreScreen);
 }
 });
+// ==========================================
+// テスト用リセット・フィードバック・ゲーム説明
+// ==========================================
 if (resetDataBtn) {
 resetDataBtn.addEventListener("click", () => {
 localStorage.removeItem("dailyQuizPlayedDate");
@@ -734,3 +761,46 @@ initScreenByPlayerName();
 alert("すべてのデータをリセットしました！");
 });
 }
+feedbackBtn.addEventListener("click", () => {
+feedbackMessage.value = "";
+feedbackError.textContent = "";
+feedbackModal.classList.remove("hidden");
+});
+closeFeedbackBtn.addEventListener("click", () => {
+feedbackModal.classList.add("hidden");
+});
+sendFeedbackBtn.addEventListener("click", () => {
+const message = feedbackMessage.value.trim();
+const category = feedbackCategory.value;
+if (!message) {
+feedbackError.textContent = "メッセージを入力してください。";
+return;
+}
+sendFeedbackBtn.disabled = true;
+sendFeedbackBtn.textContent = "送信中...";
+db.collection("feedbacks").add({
+playerName: getPlayerName() || "ゲスト",
+userId: getUserId(),
+category: category,
+message: message,
+createdAt: firebase.firestore.FieldValue.serverTimestamp()
+})
+.then(() => {
+sendFeedbackBtn.disabled = false;
+sendFeedbackBtn.textContent = "送信する";
+feedbackModal.classList.add("hidden");
+alert("ご意見ありがとうございます！開発者に送信されました。");
+})
+.catch(error => {
+console.error("フィードバック送信エラー:", error);
+sendFeedbackBtn.disabled = false;
+sendFeedbackBtn.textContent = "送信する";
+feedbackError.textContent = "送信に失敗しました。Firebaseのルール設定を確認してください。";
+});
+});
+aboutBtn.addEventListener("click", () => {
+aboutModal.classList.remove("hidden");
+});
+closeAboutBtn.addEventListener("click", () => {
+aboutModal.classList.add("hidden");
+});

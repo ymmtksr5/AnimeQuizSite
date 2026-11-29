@@ -13,7 +13,7 @@
       <button id="points-display" class="points-badge" title="クリックしてポイントを両替">🏆 0 P</button>
     </div>
 
-    <!-- 0. 最初の名前登録画面（未登録のときだけ最初に表示） -->
+    <!-- 0. 最初の名前登録画面 -->
     <div id="name-setup-screen">
       <h1>3択クイズへようこそ！</h1>
       <p>ランキングに表示されるあなたの名前を決めてください。</p>
@@ -27,20 +27,17 @@
     <div id="start-screen" class="hidden">
       <h1>3択クイズ</h1>
 
-      <!-- 現在のプレイヤー名表示＆変更ボタン -->
       <div class="current-player-bar">
         <span>プレイヤー：<strong id="display-player-name">ゲスト</strong></span>
         <button id="change-name-btn" class="small-btn">✏️ 名前を変更</button>
       </div>
 
-      <!-- 現在のランク・称号表示 -->
       <div class="rank-box">
         <div id="rank-badge" class="rank-badge">🌱 ビギナー</div>
         <div id="title-name" class="title-name">称号：「芽生えのチャレンジャー」</div>
         <div id="next-rank-info" class="next-rank-info">次のランクまで：あと 10 P 使用</div>
       </div>
 
-      <!-- 使用済みポイントの表示欄 -->
       <div class="used-points-box">
         使用済みポイント：<strong id="used-points-display">0 P</strong>
       </div>
@@ -48,16 +45,17 @@
       <button id="start-btn" class="btn">ジャンルを選んでスタート</button>
       <button id="daily-btn" class="btn daily-btn">📅 デイリークイズ（1日1回限定）</button>
 
-      <!-- ★ ショップ＆スキン変更ボタン（横並び） -->
       <div class="menu-row">
         <button id="shop-btn" class="btn shop-btn">🛒 ショップ</button>
         <button id="skin-btn" class="btn skin-btn">🎨 スキン</button>
       </div>
 
       <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
+      <button id="feedback-btn" class="btn feedback-btn">💬 バグ報告・アップデート要望</button>
+      <button id="about-btn" class="btn about-btn">📖 ゲームについて（遊び方）</button>
 
       <!-- 公開時はコメントアウト推奨 -->
-      <!-- <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button> -->
+      <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button>
     </div>
 
     <!-- 2. ジャンル選択画面 -->
@@ -65,6 +63,19 @@
       <h2>ジャンルを選んでください</h2>
       <div id="genre-buttons"></div>
       <button id="back-to-start-btn" class="btn back-btn">戻る</button>
+    </div>
+
+    <!-- 2.5. 難易度選択画面 -->
+    <div id="difficulty-screen" class="hidden">
+      <h2>難易度を選んでください</h2>
+      <p id="selected-genre-display" style="color: #555; font-size: 14px; margin-bottom: 12px;"></p>
+
+      <button class="btn diff-btn diff-easy" data-time="15" data-name="簡単">🌱 簡単（制限時間：15秒）</button>
+      <button class="btn diff-btn diff-normal" data-time="10" data-name="普通(中級)">🌿 普通(中級)（制限時間：10秒）</button>
+      <button class="btn diff-btn diff-hard" data-time="5" data-name="難しい">🔥 難しい（制限時間：5秒）</button>
+      <button class="btn diff-btn diff-master" data-time="3" data-name="マスター">👑 マスター（制限時間：3秒）</button>
+
+      <button id="back-to-genre-btn" class="btn back-btn">ジャンル選択に戻る</button>
     </div>
 
     <!-- 3. クイズ画面 -->
@@ -99,13 +110,11 @@
       <h3>💱 ポイント両替</h3>
       <p>両替をしますか？</p>
       <p style="font-size: 14px; color: #555;">現在の所持ポイント：<strong id="modal-current-points">0 P</strong></p>
-
       <div class="exchange-input-group">
         <input type="number" id="exchange-amount" min="1" placeholder="両替するポイント数を入力">
         <span>P</span>
       </div>
       <p id="exchange-error" style="color: #dc3545; font-size: 13px; min-height: 20px; margin: 5px 0;"></p>
-
       <button id="confirm-exchange-btn" class="btn">両替する</button>
       <button id="close-modal-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
     </div>
@@ -135,7 +144,7 @@
     </div>
   </div>
 
-  <!-- ★ ショップモーダル（背景スキンの購入） -->
+  <!-- ショップモーダル -->
   <div id="shop-modal" class="modal-overlay hidden">
     <div class="modal-content ranking-modal-content">
       <h3>🛒 背景スキンショップ</h3>
@@ -148,13 +157,69 @@
     </div>
   </div>
 
-  <!-- ★ スキン着せ替えモーダル（所持スキンの選択） -->
+  <!-- スキン着せ替えモーダル -->
   <div id="skin-modal" class="modal-overlay hidden">
     <div class="modal-content ranking-modal-content">
       <h3>🎨 スキン着せ替え</h3>
       <p style="font-size: 13px; color: #555; margin-bottom: 10px;">ゲットした背景を選んで適用できます</p>
       <div id="skin-list" class="skin-grid"></div>
       <button id="close-skin-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- フィードバックモーダル -->
+  <div id="feedback-modal" class="modal-overlay hidden">
+    <div class="modal-content ranking-modal-content">
+      <h3>💬 バグ報告・要望</h3>
+      <p style="font-size: 13px; color: #555; margin-bottom: 10px;">
+        気づいたバグや追加してほしい機能があれば教えてください！(修正に時間が掛かる可能性もあります。)
+      </p>
+      <div style="text-align: left; margin-bottom: 10px;">
+        <label for="feedback-category" style="font-size: 13px; font-weight: bold;">種類：</label>
+        <select id="feedback-category" class="feedback-select">
+          <option value="アップデート要望">💡 アップデート要望</option>
+          <option value="バグ報告">🐛 バグ報告</option>
+          <option value="問題の誤字・修正">📝 問題の誤字・修正</option>
+          <option value="その他">✉️ その他・感想</option>
+        </select>
+      </div>
+      <textarea id="feedback-message" class="feedback-textarea" rows="4" maxlength="300" placeholder="内容を入力してください（300文字以内）"></textarea>
+      <p id="feedback-error" style="color: #dc3545; font-size: 13px; min-height: 20px; margin: 5px 0;"></p>
+      <button id="send-feedback-btn" class="btn">送信する</button>
+      <button id="close-feedback-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- ゲームについてモーダル -->
+  <div id="about-modal" class="modal-overlay hidden">
+    <div class="modal-content about-modal-content">
+      <h3>📖 このゲームについて</h3>
+      <div class="about-scroll-area">
+        <h4>🎯 基本ルール</h4>
+        <ul>
+          <li><strong>ジャンルを選んでスタート</strong>：好きなジャンルからランダムに最大10問出題されます。</li>
+          <li><strong>難易度と制限時間</strong>：簡単(15秒)・普通(10秒)・難しい(5秒)・マスター(3秒)から選べます。</li>
+        </ul>
+        <h4>📅 デイリークイズとポイント</h4>
+        <ul>
+          <li>全ジャンルからランダムに5問出題される<strong>1日1回限定</strong>のチャレンジです。</li>
+          <li><strong>全問正解</strong>で <strong>+10 P</strong>、1問でも間違えると参加賞として <strong>+3 P</strong> もらえます。</li>
+        </ul>
+        <h4>🛒 ショップ・両替とランクアップ</h4>
+        <ul>
+          <li>貯めたポイントは<strong>「🛒 ショップ」</strong>で背景スキンを買ったり、右上の<strong>「🏆 P」ボタン</strong>から両替したりできます。</li>
+          <li>ポイントを使うと<strong>「使用済みポイント」</strong>が増え、累計に応じて<strong>ランクと称号</strong>がレベルアップします！</li>
+        </ul>
+        <h4>👑 ランキング</h4>
+        <ul>
+          <li><strong>「所持ポイント ＋ 使用済みポイント」の合計</strong>で、全国のプレイヤーと順位を競えます。</li>
+        </ul>
+        <h4>そのほか</h4>
+        <ul>
+          <li><strong>このゲームの文字や問題は開発者によって作られましたが、コードのほとんどはAIが使われています。 [使用したアプリ、機能: コード: Gemini、参考にした問題: ichigo-drill.jp 使用アプリ: Visual Studio Code、Github]</strong></li>
+        </ul>
+      </div>
+      <button id="close-about-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
     </div>
   </div>
 
