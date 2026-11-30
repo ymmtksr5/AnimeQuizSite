@@ -1320,3 +1320,12 @@ if (feedbackBtn) {
     moreMenuModal.classList.add("hidden");
   });
 }
+
+// ★ ジャンル選択画面の「戻る」ボタンを押したとき → ホーム画面へ
+if (backToStartBtn) {
+  backToStartBtn.addEventListener("click", () => {
+    showOnlyScreen(startScreen);
+    updateDailyButtonState();
+    updateQuestButtonBadge();
+  });
+}
