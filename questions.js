@@ -158,7 +158,12 @@ const quizDataByGenre = {
       question: " グラードンの高さは？",
       choices: ["3m", "3.5m", "4m"],
       correct: 1
-    }
+    },
+    {
+      question: " イーブイの誕生日は？",
+      choices: ["11月22日", "11月21日", "4月21日"],
+      correct: 1
+    },
   ]
 
   // ← 新しいジャンルを追加するときは、上の "ジャンル名": [ ... ], をコピーして貼る

@@ -4,8 +4,11 @@ body {
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 100vh;
+  min-height: 100vh;
   margin: 0;
+  padding: 20px 0;
+  box-sizing: border-box;
+  transition: background 0.4s ease;
 }
 
 .container {
@@ -573,4 +576,111 @@ body {
 }
 .diff-master:hover {
   background-color: #59339d;
+}
+
+/* --- デイリークエストボタン＆カードのデザイン --- */
+.quest-btn {
+  background-color: #d63384;
+  font-weight: bold;
+}
+
+.quest-btn:hover {
+  background-color: #b5266d;
+}
+
+.quest-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #dee2e6;
+  border-radius: 10px;
+  padding: 12px;
+  background-color: #fff;
+  text-align: left;
+}
+
+.quest-card.completed {
+  border: 2px solid #28a745;
+  background-color: #f4fbf6;
+}
+
+.quest-info {
+  flex: 1;
+}
+
+.quest-title {
+  font-weight: bold;
+  font-size: 14px;
+  color: #212529;
+  margin-bottom: 4px;
+}
+
+.quest-meta {
+  font-size: 12px;
+  color: #666;
+}
+
+.quest-reward-tag {
+  display: inline-block;
+  background-color: #fff3cd;
+  color: #856404;
+  font-weight: bold;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+}
+
+.quest-claim-btn {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: bold;
+  border: none;
+  border-radius: 6px;
+  color: white;
+  background-color: #28a745;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quest-claim-btn:hover:not(:disabled) {
+  background-color: #218838;
+}
+
+.quest-claim-btn.uncompleted {
+  background-color: #adb5bd;
+  cursor: not-allowed;
+}
+
+.quest-claim-btn.claimed {
+  background-color: #6c757d;
+  cursor: default;
+}
+
+/* --- 問題数（第○/○問）表示バッジのデザイン --- */
+.question-progress {
+  display: inline-block;
+  background-color: #e9ecef;
+  color: #495057;
+  font-weight: bold;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+/* --- 「途中でやめる」ボタンのデザイン --- */
+.quit-btn {
+  background-color: transparent;
+  color: #6c757d;
+  border: 1px solid #ced4da;
+  font-size: 14px;
+  padding: 8px;
+  margin-top: 18px;
+}
+
+.quit-btn:hover {
+  background-color: #f8d7da;
+  color: #dc3545;
+  border-color: #f5c6cb;
 }

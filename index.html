@@ -10,7 +10,11 @@
   <div class="container">
     <!-- 右上のポイント表示ボタン -->
     <div id="points-header" class="points-header hidden">
+       <!-- 右上のメニュー（・・・）＆ポイント表示ボタン -->
+    <div id="points-header" class="points-header hidden">
+      <button id="menu-dots-btn" class="menu-dots-btn" title="メニューを開く">・・・</button>
       <button id="points-display" class="points-badge" title="クリックしてポイントを両替">🏆 0 P</button>
+    </div>
     </div>
 
     <!-- 0. 最初の名前登録画面 -->
@@ -42,8 +46,9 @@
         使用済みポイント：<strong id="used-points-display">0 P</strong>
       </div>
 
-      <button id="start-btn" class="btn">ジャンルを選んでスタート</button>
+       <button id="start-btn" class="btn">ジャンルを選んでスタート</button>
       <button id="daily-btn" class="btn daily-btn">📅 デイリークイズ（1日1回限定）</button>
+      <button id="quest-btn" class="btn quest-btn">🎯 デイリークエスト（毎日更新）</button>
 
       <div class="menu-row">
         <button id="shop-btn" class="btn shop-btn">🛒 ショップ</button>
@@ -51,11 +56,7 @@
       </div>
 
       <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
-      <button id="feedback-btn" class="btn feedback-btn">💬 バグ報告・アップデート要望</button>
-      <button id="about-btn" class="btn about-btn">📖 ゲームについて（遊び方）</button>
-
-      <!-- 公開時はコメントアウト推奨 -->
-      <button id="reset-data-btn" class="reset-btn">🔧 テスト用：データリセット</button>
+      <!-- ↑ ここまででホーム画面は終わり！スッキリします -->
     </div>
 
     <!-- 2. ジャンル選択画面 -->
@@ -84,6 +85,9 @@
         <div id="timer-bar" class="timer-bar"></div>
       </div>
 
+      <!-- ★ 何問目かを表示するバッジを追加 -->
+      <div id="question-progress" class="question-progress">第 1 / 10 問</div>
+
       <p id="genre-label" style="color: #666; font-size: 14px; margin-bottom: 5px;"></p>
       <h2 id="question-text">ここに問題文が表示されます</h2>
       <div id="choices-container">
@@ -91,8 +95,9 @@
         <button class="choice-btn btn"></button>
         <button class="choice-btn btn"></button>
       </div>
-      <p id="feedback" class="feedback"></p>
+          <p id="feedback" class="feedback"></p>
       <button id="next-btn" class="btn hidden">次の問題へ</button>
+      <button id="quit-quiz-btn" class="btn quit-btn">🚪 途中でやめる</button>
     </div>
 
     <!-- 4. 結果画面 -->
@@ -102,7 +107,7 @@
       <p id="point-reward-text" style="font-weight: bold; color: #d97706; margin: 10px 0;"></p>
       <button id="restart-btn" class="btn">ジャンル選びに戻る</button>
     </div>
-  </div>
+  </div> <!-- ← ここで初めて白い箱（.container）を閉じる！ -->
 
   <!-- ポイント両替モーダル -->
   <div id="exchange-modal" class="modal-overlay hidden">
@@ -220,6 +225,34 @@
         </ul>
       </div>
       <button id="close-about-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ★ デイリークエストモーダル -->
+  <div id="quest-modal" class="modal-overlay hidden">
+    <div class="modal-content ranking-modal-content">
+      <h3>🎯 本日のデイリークエスト</h3>
+      <p style="font-size: 13px; color: #555; margin-bottom: 10px;">
+        毎日0時に3つのクエストが新しくなります！
+      </p>
+      <div id="quest-list" class="skin-grid"></div>
+      <button id="close-quest-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+<!-- ・・・メニューモーダル（サブ機能まとめ） -->
+  <div id="more-menu-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3>⚙️ メニュー</h3>
+      <!-- ★ 効果音ON/OFF切り替えボタンを追加 -->
+      <button id="sound-toggle-btn" class="btn" style="background-color: #28a745;">🔊 効果音：ON</button>
+      <button id="about-btn" class="btn about-btn">📖 ゲームについて（遊び方）</button>
+      <button id="feedback-btn" class="btn feedback-btn">💬 バグ報告・アップデート要望</button>
+      
+      <!-- 公開時はコメントアウト推奨 -->
+      <button id="reset-data-btn" class="reset-btn" style="width: 100%; margin-top: 15px;">🔧 テスト用：データリセット</button>
+
+      <button id="close-more-menu-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
     </div>
   </div>
 
