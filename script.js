@@ -162,51 +162,122 @@ function showOnlyScreen(targetScreen) {
 // ==========================================
 function generateDailyQuests() {
   const genres = Object.keys(quizDataByGenre);
-  const randGenre1 = genres[Math.floor(Math.random() * genres.length)];
-  const randGenre2 = genres[Math.floor(Math.random() * genres.length)];
+  // 重複しないようにシャッフルしてジャンルを3つ取り出す
+  const shuffledGenres = shuffleArray(genres);
+  const g1 = shuffledGenres[0] || genres[0];
+  const g2 = shuffledGenres[1] || genres[0];
+  const g3 = shuffledGenres[2] || genres[0];
 
-  const diffPool = [
-    { name: "普通(中級)", reward: 5 },
-    { name: "難しい",     reward: 8 },
-    { name: "マスター",   reward: 12 }
-  ];
-  const randDiff = diffPool[Math.floor(Math.random() * diffPool.length)];
-
-  // クエスト候補リスト
+  // ★ クエストのバリエーション一覧（ここを増やすと種類がどんどん増えます！）
   const candidates = [
+    // 1. 特定ジャンル × マスター全問正解（8P）
     {
-      id: "q_genre_diff_perfect",
+      id: "q_master_perfect",
       type: "genre_diff_perfect",
-      targetGenre: randGenre1,
-      targetDiff: randDiff.name,
-      title: "「" + randGenre1 + "」の難易度【" + randDiff.name + "】で全問正解する",
-      reward: randDiff.reward,
+      targetGenre: g1,
+      targetDiff: "マスター",
+      title: "「" + g1 + "」の難易度【マスター】で全問正解する",
+      reward: 8,
       progress: 0,
       goal: 1,
       completed: false,
       claimed: false
     },
+    // 2. 特定ジャンル × 難しい全問正解（6P）
     {
-      id: "q_genre_perfect",
-      type: "genre_perfect",
-      targetGenre: randGenre2,
-      title: "「" + randGenre2 + "」のクイズで全問正解する（難易度自由）",
+      id: "q_hard_perfect",
+      type: "genre_diff_perfect",
+      targetGenre: g2,
+      targetDiff: "難しい",
+      title: "「" + g2 + "」の難易度【難しい】で全問正解する",
+      reward: 6,
+      progress: 0,
+      goal: 1,
+      completed: false,
+      claimed: false
+    },
+    // 3. 特定ジャンル × 普通(中級)以上で全問正解（5P）
+    {
+      id: "q_normal_up_perfect",
+      type: "genre_normal_up_perfect",
+      targetGenre: g3,
+      title: "「" + g3 + "」の難易度【普通(中級)】以上で全問正解する",
       reward: 5,
       progress: 0,
       goal: 1,
       completed: false,
       claimed: false
     },
+    // 4. 特定ジャンルで全問正解（難易度自由・4P）
     {
-      id: "q_play_count",
-      type: "play_count",
-      title: "クイズを2回最後までプレイする",
+      id: "q_genre_perfect",
+      type: "genre_perfect",
+      targetGenre: g1,
+      title: "「" + g1 + "」のクイズで全問正解する（難易度自由）",
+      reward: 4,
+      progress: 0,
+      goal: 1,
+      completed: false,
+      claimed: false
+    },
+    // 5. 特定ジャンルを2回プレイする（4P）
+    {
+      id: "q_genre_play_2",
+      type: "genre_play",
+      targetGenre: g2,
+      title: "「" + g2 + "」のクイズを2回最後までプレイする",
       reward: 4,
       progress: 0,
       goal: 2,
       completed: false,
       claimed: false
     },
+    // 6. どのジャンルでも難易度【マスター】を1回クリア（5P）
+    {
+      id: "q_any_master_clear",
+      type: "diff_exact_clear",
+      targetDiff: "マスター",
+      title: "どのジャンルでも難易度【マスター】を最後までクリアする",
+      reward: 5,
+      progress: 0,
+      goal: 1,
+      completed: false,
+      claimed: false
+    },
+    // 7. 難易度【難しい】以上を2回クリア（5P）
+    {
+      id: "q_hard_up_clear_2",
+      type: "diff_hard_up_clear",
+      title: "難易度【難しい】以上のクイズを2回クリアする",
+      reward: 5,
+      progress: 0,
+      goal: 2,
+      completed: false,
+      claimed: false
+    },
+    // 8. どのクイズでも全問正解を2回達成（6P）
+    {
+      id: "q_any_perfect_2",
+      type: "any_perfect",
+      title: "どのクイズでも全問正解を2回達成する",
+      reward: 6,
+      progress: 0,
+      goal: 2,
+      completed: false,
+      claimed: false
+    },
+    // 9. クイズを3回最後までプレイする（4P）
+    {
+      id: "q_play_count_3",
+      type: "play_count",
+      title: "クイズを3回最後までプレイする",
+      reward: 4,
+      progress: 0,
+      goal: 3,
+      completed: false,
+      claimed: false
+    },
+    // 10. 本日のデイリークイズに挑戦する（3P）
     {
       id: "q_daily_play",
       type: "daily_play",
@@ -216,21 +287,10 @@ function generateDailyQuests() {
       goal: 1,
       completed: false,
       claimed: false
-    },
-    {
-      id: "q_hard_clear",
-      type: "diff_clear",
-      targetDiff: "難しい",
-      title: "難易度【難しい】以上のクイズを最後までクリアする",
-      reward: 5,
-      progress: 0,
-      goal: 1,
-      completed: false,
-      claimed: false
     }
   ];
 
-  // シャッフルして3つだけ選ぶ
+  // 10種類の中から毎回ランダムに3つを選ぶ
   return shuffleArray(candidates).slice(0, 3);
 }
 
@@ -243,7 +303,6 @@ function getTodayQuests() {
     return JSON.parse(savedData);
   }
 
-  // 日付が変わっていたら新しく3つ作る
   const newQuests = generateDailyQuests();
   localStorage.setItem("quizDailyQuestDate", today);
   localStorage.setItem("quizDailyQuestList", JSON.stringify(newQuests));
@@ -256,7 +315,6 @@ function saveTodayQuests(quests) {
   updateQuestButtonBadge();
 }
 
-// 未受取のクエスト報酬があるかチェックしてホームのボタン表示を更新
 function updateQuestButtonBadge() {
   const quests = getTodayQuests();
   const claimableCount = quests.filter(q => q.completed && !q.claimed).length;
@@ -268,42 +326,64 @@ function updateQuestButtonBadge() {
   }
 }
 
-// クイズ終了時にクエストの進捗を更新する関数
+// ★ クイズ終了時に10種類のクエスト条件をすべて判定する関数
 function checkAndUpdateQuests(resultInfo) {
-const quests = getTodayQuests();
-let newlyCompletedNames = [];
-quests.forEach(q => {
-if (q.completed) return;
-let matched = false;
-if (q.type === "genre_diff_perfect") {
-if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre && resultInfo.difficulty === q.targetDiff && resultInfo.isPerfect) {
-matched = true;
-}
-} else if (q.type === "genre_perfect") {
-if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre && resultInfo.isPerfect) {
-matched = true;
-}
-} else if (q.type === "play_count") {
-matched = true;
-} else if (q.type === "daily_play") {
-if (resultInfo.isDaily) {
-matched = true;
-}
-} else if (q.type === "diff_clear") {
-if (!resultInfo.isDaily && (resultInfo.difficulty === "難しい" || resultInfo.difficulty === "マスター")) {
-matched = true;
-}
-}
-if (matched) {
-q.progress = Math.min(q.goal, q.progress + 1);
-if (q.progress >= q.goal) {
-q.completed = true;
-newlyCompletedNames.push(q.title);
-}
-}
-});
-saveTodayQuests(quests);
-return newlyCompletedNames;
+  const quests = getTodayQuests();
+  let newlyCompletedNames = [];
+
+  quests.forEach(q => {
+    if (q.completed) return;
+
+    let matched = false;
+
+    if (q.type === "genre_diff_perfect") {
+      if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre && resultInfo.difficulty === q.targetDiff && resultInfo.isPerfect) {
+        matched = true;
+      }
+    } else if (q.type === "genre_normal_up_perfect") {
+      const okDiffs = ["普通(中級)", "難しい", "マスター"];
+      if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre && okDiffs.includes(resultInfo.difficulty) && resultInfo.isPerfect) {
+        matched = true;
+      }
+    } else if (q.type === "genre_perfect") {
+      if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre && resultInfo.isPerfect) {
+        matched = true;
+      }
+    } else if (q.type === "genre_play") {
+      if (!resultInfo.isDaily && resultInfo.genre === q.targetGenre) {
+        matched = true;
+      }
+    } else if (q.type === "diff_exact_clear") {
+      if (!resultInfo.isDaily && resultInfo.difficulty === q.targetDiff) {
+        matched = true;
+      }
+    } else if (q.type === "diff_hard_up_clear") {
+      if (!resultInfo.isDaily && (resultInfo.difficulty === "難しい" || resultInfo.difficulty === "マスター")) {
+        matched = true;
+      }
+    } else if (q.type === "any_perfect") {
+      if (resultInfo.isPerfect) {
+        matched = true;
+      }
+    } else if (q.type === "play_count") {
+      matched = true;
+    } else if (q.type === "daily_play") {
+      if (resultInfo.isDaily) {
+        matched = true;
+      }
+    }
+
+    if (matched) {
+      q.progress = Math.min(q.goal, q.progress + 1);
+      if (q.progress >= q.goal) {
+        q.completed = true;
+        newlyCompletedNames.push(q.title);
+      }
+    }
+  });
+
+  saveTodayQuests(quests);
+  return newlyCompletedNames;
 }
 // クエスト一覧画面を描画する関数
 function renderQuestModal() {
