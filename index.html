@@ -244,8 +244,9 @@
   <div id="more-menu-modal" class="modal-overlay hidden">
     <div class="modal-content">
       <h3>⚙️ メニュー</h3>
-      <!-- ★ 効果音ON/OFF切り替えボタンを追加 -->
       <button id="sound-toggle-btn" class="btn" style="background-color: #28a745;">🔊 効果音：ON</button>
+      <!-- ★ いつでも見返せるアップデート情報ボタンを追加 -->
+      <button id="update-info-btn" class="btn update-info-btn">🆕 アップデート情報</button>
       <button id="about-btn" class="btn about-btn">📖 ゲームについて（遊び方）</button>
       <button id="feedback-btn" class="btn feedback-btn">💬 バグ報告・アップデート要望</button>
       
@@ -253,6 +254,37 @@
       <button id="reset-data-btn" class="reset-btn" style="width: 100%; margin-top: 15px;">🔧 テスト用：データリセット</button>
 
       <button id="close-more-menu-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ★ アップデートお知らせモーダル -->
+  <div id="update-modal" class="modal-overlay hidden">
+    <div class="modal-content about-modal-content">
+      <div class="update-badge">NEW UPDATE!</div>
+      <h3 id="update-modal-title" style="margin: 8px 0;">🎉 アップデートしました！</h3>
+      <p id="update-modal-version" style="font-size: 13px; color: #666; margin-bottom: 10px;"></p>
+
+      <!-- JavaScriptから最新のアップデート内容が自動でここに差し込まれます -->
+      <div id="update-modal-body" class="about-scroll-area"></div>
+
+      <button id="close-update-btn" class="btn" style="margin-top: 15px;">確認してはじめる！</button>
+    </div>
+  </div>
+
+ <!-- ★ 不正ポイント検知・強制リセットモーダル（閉じるボタンなし） -->
+  <div id="cheat-reset-modal" class="modal-overlay hidden" style="z-index: 9999; background-color: rgba(0, 0, 0, 0.85);">
+    <div class="modal-content" style="border: 3px solid #dc3545;">
+      <h3 style="color: #dc3545;">⚠️ 不正なポイント数を検出</h3>
+      <p style="font-size: 14px; color: #333; line-height: 1.6;">
+        通常では獲得できない異常なポイント数（<strong id="detected-cheat-points">0 P</strong>）が検出されました。<br>
+        公平なランキング維持のため、ポイントをリセットしてください。
+      </p>
+      <p style="font-size: 12px; color: #666; margin-bottom: 15px;">
+        ※リセットを実行するまでゲームをプレイできません。
+      </p>
+      <button id="force-reset-points-btn" class="btn" style="background-color: #dc3545; font-weight: bold;">
+        🔄 ポイントを 0 P にリセットする
+      </button>
     </div>
   </div>
 

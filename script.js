@@ -133,6 +133,19 @@ const closeFeedbackBtn = document.getElementById("close-feedback-btn");
 const aboutModal = document.getElementById("about-modal");
 const closeAboutBtn = document.getElementById("close-about-btn");
 
+// アップデートお知らせモーダルの要素
+const updateInfoBtn = document.getElementById("update-info-btn");
+const updateModal = document.getElementById("update-modal");
+const updateModalTitle = document.getElementById("update-modal-title");
+const updateModalVersion = document.getElementById("update-modal-version");
+const updateModalBody = document.getElementById("update-modal-body");
+const closeUpdateBtn = document.getElementById("close-update-btn");
+
+// 不正ポイント強制リセットモーダルの要素
+const cheatResetModal = document.getElementById("cheat-reset-modal");
+const detectedCheatPoints = document.getElementById("detected-cheat-points");
+const forceResetPointsBtn = document.getElementById("force-reset-points-btn");
+
 const questModal = document.getElementById("quest-modal");
 const questList = document.getElementById("quest-list");
 const closeQuestBtn = document.getElementById("close-quest-btn");
@@ -518,8 +531,7 @@ return;
 }
 const prevUsed = getUsedPoints();
 const prevRankIndex = getRankStatus(prevUsed).index;
-localStorage.setItem("quizUserPoints", current - skin.price);
-localStorage.setItem("quizUsedPoints", prevUsed + skin.price);
+savePointsSecurely(current - skin.price, prevUsed + skin.price);
 const owned = getOwnedSkins();
 if (!owned.includes(skin.id)) {
 owned.push(skin.id);
@@ -604,7 +616,8 @@ localStorage.setItem("quizUserId", uid);
 return uid;
 }
 function syncScoreToCloud() {
-const name = getPlayerName();
+  if (isCheatDetected || checkImpossiblePoints()) return; // ★ この1行を追加
+  const name = getPlayerName();
 if (!name) return;
 const uid = getUserId();
 const totalPoints = getPoints() + getUsedPoints();
@@ -666,50 +679,192 @@ alert("プレイヤー名を「" + newName + "」に変更しました！");
 // ==========================================
 // ポイント・ランク管理
 // ==========================================
+// ★ 改ざん検知用の秘密の署名（チェックサム）を作る関数
+function generatePointSignature(userId, points, usedPoints) {
+  const secretKey = "QuizSecret_2026_Hamamatsu_#9821"; // 秘密の合言葉
+  const raw = userId + ":" + points + ":" + usedPoints + ":" + secretKey;
+  let hash = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash; // 32bit整数に変換
+  }
+  return "SIG_" + Math.abs(hash).toString(16);
+}
+
+// ★ 保存するときに必ず署名もセットで保存する関数
+function savePointsSecurely(points, usedPoints) {
+  const safePoints = Math.max(0, Math.floor(Number(points) || 0));
+  const safeUsed = Math.max(0, Math.floor(Number(usedPoints) || 0));
+  const sig = generatePointSignature(getUserId(), safePoints, safeUsed);
+
+  localStorage.setItem("quizUserPoints", safePoints);
+  localStorage.setItem("quizUsedPoints", safeUsed);
+  localStorage.setItem("quizPointSignature", sig);
+}
+
+// ★ 改ざんされていないか検証する関数
+function verifyLocalPoints() {
+  // ★ ありえないポイント数の上限ライン（100,000 P 以上はチートとみなす）
+const IMPOSSIBLE_POINTS_LIMIT = 100000;
+let isCheatDetected = false;
+
+// ★ 不可能なポイント数を持っていないかチェックする関数
+function checkImpossiblePoints() {
+  const rawPoints = Number(localStorage.getItem("quizUserPoints")) || 0;
+  const rawUsed = Number(localStorage.getItem("quizUsedPoints")) || 0;
+  const total = rawPoints + rawUsed;
+
+  if (rawPoints >= IMPOSSIBLE_POINTS_LIMIT || rawUsed >= IMPOSSIBLE_POINTS_LIMIT || total >= IMPOSSIBLE_POINTS_LIMIT) {
+    isCheatDetected = true;
+    if (detectedCheatPoints) {
+      detectedCheatPoints.textContent = total.toLocaleString() + " P";
+    }
+    if (cheatResetModal) {
+      cheatResetModal.classList.remove("hidden");
+    }
+    return true;
+  }
+  return false;
+}
+
+// ★ 改ざんされていないか検証する関数
+function verifyLocalPoints() {
+  // まず100,000P以上の異常値チェックを優先する
+  if (checkImpossiblePoints()) {
+    return false;
+  }
+
+  const rawPoints = localStorage.getItem("quizUserPoints");
+  const rawUsed = localStorage.getItem("quizUsedPoints");
+  const savedSig = localStorage.getItem("quizPointSignature");
+
+  if (rawPoints === null && rawUsed === null) {
+    return true;
+  }
+
+  const points = Number(rawPoints) || 0;
+  const used = Number(rawUsed) || 0;
+  const expectedSig = generatePointSignature(getUserId(), points, used);
+
+  if (savedSig !== expectedSig) {
+    isCheatDetected = true;
+    if (detectedCheatPoints) {
+      detectedCheatPoints.textContent = (points + used).toLocaleString() + " P（データ改ざん）";
+    }
+    if (cheatResetModal) {
+      cheatResetModal.classList.remove("hidden");
+    }
+    return false;
+  }
+  return true;
+}
+
+// ★ 強制リセットボタンを押したときの処理
+if (forceResetPointsBtn) {
+  forceResetPointsBtn.addEventListener("click", () => {
+    isCheatDetected = false;
+    savePointsSecurely(0, 0);
+
+    // 不正ポイントで買ったスキンも初期状態に戻す
+    localStorage.removeItem("quizOwnedSkins");
+    localStorage.removeItem("quizEquippedSkin");
+    applySkin("default");
+
+    updatePointsDisplay();
+    syncScoreToCloud(); // クラウドのランキングも 0 P に上書き修正する
+
+    if (cheatResetModal) {
+      cheatResetModal.classList.add("hidden");
+    }
+    alert("ポイントとスキンを初期状態（0 P）にリセットしました。ルールを守って楽しく遊んでね！");
+  });
+}
+
+  // まだ一度も保存されていない初期状態ならOK
+  if (rawPoints === null && rawUsed === null) {
+    return true;
+  }
+
+  const points = Number(rawPoints) || 0;
+  const used = Number(rawUsed) || 0;
+  const expectedSig = generatePointSignature(getUserId(), points, used);
+
+  // 署名が一致しない（＝開発者ツールで勝手に書き換えられた！）
+  if (savedSig !== expectedSig) {
+    alert("⚠️ データの不正な書き換えが検知されたため、ポイントをリセットしました。");
+    savePointsSecurely(0, 0);
+    return false;
+  }
+  return true;
+}
+
+// 現在の所持ポイントを取得する関数
 function getPoints() {
-return Number(localStorage.getItem("quizUserPoints")) || 0;
+  verifyLocalPoints();
+  return Number(localStorage.getItem("quizUserPoints")) || 0;
 }
+
+// 使用済みポイントを取得する関数
 function getUsedPoints() {
-return Number(localStorage.getItem("quizUsedPoints")) || 0;
+  verifyLocalPoints();
+  return Number(localStorage.getItem("quizUsedPoints")) || 0;
 }
-function getRankStatus(usedPoints) {
-let currentIndex = 0;
-for (let i = 0; i < RANK_TIERS.length; i++) {
-if (usedPoints >= RANK_TIERS[i].requiredUsed) {
-currentIndex = i;
-}
-}
-const currentRank = RANK_TIERS[currentIndex];
-const nextRank = RANK_TIERS[currentIndex + 1] || null;
-return {
-index: currentIndex,
-current: currentRank,
-next: nextRank,
-pointsToNext: nextRank ? Math.max(0, nextRank.requiredUsed - usedPoints) : 0
-};
-}
-function updateRankDisplay() {
-const used = getUsedPoints();
-const status = getRankStatus(used);
-rankBadge.textContent = status.current.icon + " " + status.current.rankName;
-titleName.textContent = "称号：「" + status.current.title + "」";
-if (status.next) {
-nextRankInfo.textContent = "次のランク（" + status.next.rankName + "）まで：あと " + status.pointsToNext + " P 使用";
-} else {
-nextRankInfo.textContent = "✨ 最高ランクに到達しました！";
-}
-}
+
+// ポイントを追加して保存・表示更新する関数
 function addPoints(amount) {
-const updated = getPoints() + amount;
-localStorage.setItem("quizUserPoints", updated);
-updatePointsDisplay();
-syncScoreToCloud();
+  // 1回の加算上限ガード（不正な大量加算を防ぐ）
+  if (amount <= 0 || amount > 20) return;
+
+  const updatedPoints = getPoints() + amount;
+  const currentUsed = getUsedPoints();
+  savePointsSecurely(updatedPoints, currentUsed);
+  updatePointsDisplay();
+  syncScoreToCloud();
 }
+
+// 累計使用済みポイントから現在のランクと次のランク情報を返す関数
+function getRankStatus(usedPoints) {
+  let currentIndex = 0;
+  for (let i = 0; i < RANK_TIERS.length; i++) {
+    if (usedPoints >= RANK_TIERS[i].requiredUsed) {
+      currentIndex = i;
+    }
+  }
+
+  const currentRank = RANK_TIERS[currentIndex];
+  const nextRank = RANK_TIERS[currentIndex + 1] || null;
+
+  return {
+    index: currentIndex,
+    current: currentRank,
+    next: nextRank,
+    pointsToNext: nextRank ? Math.max(0, nextRank.requiredUsed - usedPoints) : 0
+  };
+}
+
+// ランク・称号の表示を更新する関数
+function updateRankDisplay() {
+  const used = getUsedPoints();
+  const status = getRankStatus(used);
+
+  rankBadge.textContent = status.current.icon + " " + status.current.rankName;
+  titleName.textContent = "称号：「" + status.current.title + "」";
+
+  if (status.next) {
+    nextRankInfo.textContent = "次のランク（" + status.next.rankName + "）まで：あと " + status.pointsToNext + " P 使用";
+  } else {
+    nextRankInfo.textContent = "✨ 最高ランクに到達しました！";
+  }
+}
+
+// 右上の所持ポイント・使用済みポイント・ランク表示を更新する関数
 function updatePointsDisplay() {
-pointsDisplay.textContent = "🏆 " + getPoints() + " P";
-usedPointsDisplay.textContent = getUsedPoints() + " P";
-updateRankDisplay();
+  pointsDisplay.textContent = "🏆 " + getPoints() + " P";
+  usedPointsDisplay.textContent = getUsedPoints() + " P";
+  updateRankDisplay();
 }
+
 function getTodayString() {
 const now = new Date();
 const year = now.getFullYear();
@@ -760,7 +915,8 @@ return;
 }
 let rankIndex = 0;
 snapshot.forEach(doc => {
-const data = doc.data();
+  const data = doc.data();
+  if ((data.points || 0) >= IMPOSSIBLE_POINTS_LIMIT) return; // ★ 100,000P以上は表示から除外
 const isMe = (doc.id === myUid);
 const li = document.createElement("li");
 li.classList.add("ranking-item");
@@ -819,8 +975,8 @@ return;
 }
 const prevUsed = getUsedPoints();
 const prevRankIndex = getRankStatus(prevUsed).index;
-localStorage.setItem("quizUserPoints", current - amount);
-localStorage.setItem("quizUsedPoints", prevUsed + amount);
+// ✅ この1行にする
+savePointsSecurely(current - amount, prevUsed + amount);
 updatePointsDisplay();
 syncScoreToCloud();
 exchangeModal.classList.add("hidden");
@@ -1235,6 +1391,7 @@ resetDataBtn.addEventListener("click", () => {
 localStorage.removeItem("dailyQuizPlayedDate");
 localStorage.removeItem("quizUserPoints");
 localStorage.removeItem("quizUsedPoints");
+localStorage.removeItem("quizPointSignature"); // ★ この1行も追加！
 localStorage.removeItem("quizPlayerName");
 localStorage.removeItem("quizOwnedSkins");
 localStorage.removeItem("quizEquippedSkin");
@@ -1327,5 +1484,88 @@ if (backToStartBtn) {
     showOnlyScreen(startScreen);
     updateDailyButtonState();
     updateQuestButtonBadge();
+  });
+}
+
+// ==========================================
+// ★ アップデートお知らせシステム
+// 今後アップデートするときは、ここのバージョン番号と内容を書き換えるだけ！
+// ==========================================
+const CURRENT_APP_VERSION = "1.5";
+
+const UPDATE_LOGS = [
+  {
+    version: "v1.5",
+    date: "2026年12月1日",
+    title: "デイリークエスト＆効果音・セキュリティ強化アップデート！",
+    details: [
+      "📊 クイズ中に「第○ / ○問」の表示と「途中でやめる」ボタンを追加しました。",
+      "🛡️ ポイントの不正改造（チート）を防ぐセキュリティ対策を強化しました。"
+    ]
+  },
+  {
+    version: "v1.4",
+    date: "2026年11月30日",
+    title: "難易度選択＆ショップ・スキン着せ替え追加！",
+    details: [
+      "🌱 簡単(15秒)・普通(10秒)・難しい(5秒)・マスター(3秒)の難易度選択を追加しました。",
+      "🛒 貯めたポイントで背景を買える「ショップ」と「スキン着せ替え」を追加しました。"
+    ]
+  }
+];
+
+// アップデート内容のHTMLを組み立ててモーダルに表示する関数
+function openUpdateModal(markAsSeen) {
+  const latest = UPDATE_LOGS[0];
+  updateModalTitle.textContent = "🎉 アップデートしました！";
+  updateModalVersion.textContent = "最新バージョン：" + latest.version + "（" + latest.date + " 公開）";
+
+  updateModalBody.innerHTML = "";
+
+  UPDATE_LOGS.forEach((log, idx) => {
+    const heading = document.createElement("h4");
+    heading.textContent = (idx === 0 ? "🆕 " : "📌 ") + log.version + " - " + log.title;
+    updateModalBody.appendChild(heading);
+
+    const ul = document.createElement("ul");
+    log.details.forEach(item => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      ul.appendChild(li);
+    });
+    updateModalBody.appendChild(ul);
+  });
+
+  updateModal.classList.remove("hidden");
+
+  if (markAsSeen) {
+    localStorage.setItem("quizLastSeenVersion", CURRENT_APP_VERSION);
+  }
+}
+
+// ページを開いたときに未確認の新しいアップデートがあるかチェック
+function checkAppUpdateNotification() {
+  const seenVersion = localStorage.getItem("quizLastSeenVersion");
+  // 名前登録が済んでいて、まだこのバージョンを見ていない場合だけ自動表示
+  if (getPlayerName() && seenVersion !== CURRENT_APP_VERSION) {
+    openUpdateModal(true);
+  }
+}
+
+// 起動時にチェックを実行
+checkAppUpdateNotification();
+
+// 「確認してはじめる！」を押したとき
+if (closeUpdateBtn) {
+  closeUpdateBtn.addEventListener("click", () => {
+    updateModal.classList.add("hidden");
+  });
+}
+
+// 「・・・」メニューからいつでも見返せるようにする
+if (updateInfoBtn) {
+  updateInfoBtn.addEventListener("click", () => {
+    if (moreMenuModal) moreMenuModal.classList.add("hidden");
+    openUpdateModal(true);
   });
 }

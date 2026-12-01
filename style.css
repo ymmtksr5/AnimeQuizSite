@@ -684,3 +684,25 @@ body {
   color: #dc3545;
   border-color: #f5c6cb;
 }
+
+/* --- アップデートお知らせモーダルのデザイン --- */
+.update-info-btn {
+  background-color: #ff6b6b;
+  color: white;
+  font-weight: bold;
+}
+
+.update-info-btn:hover {
+  background-color: #ee5253;
+}
+
+.update-badge {
+  display: inline-block;
+  background: linear-gradient(135deg, #ff6b6b 0%, #feca57 100%);
+  color: white;
+  font-weight: bold;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  letter-spacing: 1px;
+}
