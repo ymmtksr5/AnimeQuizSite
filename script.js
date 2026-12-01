@@ -150,6 +150,15 @@ const cheatResetModal = document.getElementById("cheat-reset-modal");
 const detectedCheatPoints = document.getElementById("detected-cheat-points");
 const forceResetPointsBtn = document.getElementById("force-reset-points-btn");
 
+// データ復元モーダルの要素
+const restoreMenuBtn = document.getElementById("restore-menu-btn");
+const restoreModal = document.getElementById("restore-modal");
+const backupStatusText = document.getElementById("backup-status-text");
+const restoreCodeInput = document.getElementById("restore-code-input");
+const restoreError = document.getElementById("restore-error");
+const confirmRestoreBtn = document.getElementById("confirm-restore-btn");
+const closeRestoreBtn = document.getElementById("close-restore-btn");
+
 const questModal = document.getElementById("quest-modal");
 const questList = document.getElementById("quest-list");
 const closeQuestBtn = document.getElementById("close-quest-btn");
@@ -696,8 +705,28 @@ function generatePointSignature(userId, points, usedPoints) {
   return "SIG_" + Math.abs(hash).toString(16);
 }
 
-// ★ 保存するときに必ず署名もセットで保存する関数
-function savePointsSecurely(points, usedPoints) {
+// ★ 復元用の秘密コード（※好きな合言葉に変更できます）
+const SECRET_RESTORE_CODE = "RESTORE-7749";
+
+// ★ 正規データを安全なバックアップ領域に保存する関数
+function createSafeBackup(points, usedPoints) {
+  // 0Pリセット時や異常値（10万P以上）はバックアップを上書きしない
+  if (points <= 0 && usedPoints <= 0) return;
+  if (points >= IMPOSSIBLE_POINTS_LIMIT || usedPoints >= IMPOSSIBLE_POINTS_LIMIT) return;
+
+  const backupObj = {
+    points: points,
+    usedPoints: usedPoints,
+    ownedSkins: getOwnedSkins(),
+    equippedSkin: getEquippedSkinId(),
+    sig: generatePointSignature(getUserId(), points, usedPoints),
+    savedAt: new Date().toLocaleString("ja-JP")
+  };
+  localStorage.setItem("quizSafeBackupData", JSON.stringify(backupObj));
+}
+
+// ★ 保存するときに必ず署名もセットで保存し、正規バックアップも更新する関数
+function savePointsSecurely(points, usedPoints, skipBackup) {
   const safePoints = Math.max(0, Math.floor(Number(points) || 0));
   const safeUsed = Math.max(0, Math.floor(Number(usedPoints) || 0));
   const sig = generatePointSignature(getUserId(), safePoints, safeUsed);
@@ -705,6 +734,11 @@ function savePointsSecurely(points, usedPoints) {
   localStorage.setItem("quizUserPoints", safePoints);
   localStorage.setItem("quizUsedPoints", safeUsed);
   localStorage.setItem("quizPointSignature", sig);
+
+  // リセット時（skipBackup === true）以外は自動バックアップを更新
+  if (!skipBackup) {
+    createSafeBackup(safePoints, safeUsed);
+  }
 }
 
 // ★ 不可能なポイント数を持っていないかチェックする関数
@@ -762,7 +796,8 @@ function verifyLocalPoints() {
 if (forceResetPointsBtn) {
   forceResetPointsBtn.addEventListener("click", () => {
     isCheatDetected = false;
-    savePointsSecurely(0, 0);
+    isCheatDetected = false;
+savePointsSecurely(0, 0, true); // ★ true を追加（バックアップは消さずに残す！）
 
     // 不正ポイントで買ったスキンも初期状態に戻す
     localStorage.removeItem("quizOwnedSkins");
@@ -1477,10 +1512,11 @@ const UPDATE_LOGS = [
   {
     version: "v1.5",
     date: "2026年12月1日",
-    title: "デイリークエスト＆効果音・セキュリティ強化アップデート！",
+    title: "セキュリティ強化アップデート！",
     details: [
       "📊 クイズ中に「第○ / ○問」の表示と「途中でやめる」ボタンを追加しました。",
-      "🛡️ ポイントの不正改造（チート）を防ぐセキュリティ対策を強化しました。"
+      "🛡️ ポイントの不正改造（チート）を防ぐセキュリティ対策を強化するためにポイントを100000以上すでに持っている人のポイントのすべてのデータを削除して、ランキングにも表示させないようにするシステムを作りました。",
+      "📜 その他、ドラえもんのクイズの誤字、脱字を修正しました。また、ドラえもんのクイズの個数も増やしました。"
     ]
   },
   {
@@ -1547,5 +1583,73 @@ if (updateInfoBtn) {
   updateInfoBtn.addEventListener("click", () => {
     if (moreMenuModal) moreMenuModal.classList.add("hidden");
     openUpdateModal(true);
+  });
+}
+
+// ==========================================
+// ★ データ復元（誤作動救済）システム
+// ==========================================
+if (restoreMenuBtn) {
+  restoreMenuBtn.addEventListener("click", () => {
+    if (moreMenuModal) moreMenuModal.classList.add("hidden");
+    restoreCodeInput.value = "";
+    restoreError.textContent = "";
+
+    const rawBackup = localStorage.getItem("quizSafeBackupData");
+    if (rawBackup) {
+      const backup = JSON.parse(rawBackup);
+      backupStatusText.textContent = "保存済みバックアップ：所持 " + backup.points + " P / 使用済 " + backup.usedPoints + " P（" + backup.savedAt + "）";
+    } else {
+      backupStatusText.textContent = "現在保存されているバックアップデータはありません。";
+    }
+
+    restoreModal.classList.remove("hidden");
+  });
+}
+
+if (closeRestoreBtn) {
+  closeRestoreBtn.addEventListener("click", () => {
+    restoreModal.classList.add("hidden");
+  });
+}
+
+if (confirmRestoreBtn) {
+  confirmRestoreBtn.addEventListener("click", () => {
+    const inputCode = restoreCodeInput.value.trim();
+    if (inputCode !== SECRET_RESTORE_CODE) {
+      restoreError.textContent = "復元コードが正しくありません。";
+      return;
+    }
+
+    const rawBackup = localStorage.getItem("quizSafeBackupData");
+    if (!rawBackup) {
+      restoreError.textContent = "復元できるバックアップデータが見つかりません。";
+      return;
+    }
+
+    const backup = JSON.parse(rawBackup);
+    const expectedSig = generatePointSignature(getUserId(), backup.points, backup.usedPoints);
+
+    // バックアップ自体も改ざんされていないかチェック
+    if (backup.sig !== expectedSig || backup.points >= IMPOSSIBLE_POINTS_LIMIT || backup.usedPoints >= IMPOSSIBLE_POINTS_LIMIT) {
+      restoreError.textContent = "バックアップデータが破損しているため復元できません。";
+      return;
+    }
+
+    // データを復元する
+    isCheatDetected = false;
+    savePointsSecurely(backup.points, backup.usedPoints, true);
+
+    if (backup.ownedSkins) {
+      saveOwnedSkins(backup.ownedSkins);
+    }
+    if (backup.equippedSkin) {
+      applySkin(backup.equippedSkin);
+    }
+
+    updatePointsDisplay();
+    syncScoreToCloud();
+    restoreModal.classList.add("hidden");
+    alert("🎉 データを復元しました！（所持：" + backup.points + " P / 使用済：" + backup.usedPoints + " P）");
   });
 }
