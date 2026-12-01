@@ -760,9 +760,12 @@ function checkImpossiblePoints() {
   return false;
 }
 
-// ★ 改ざんされていないか検証する関数
+// ★ 許されるポイントの安全ライン（1,000 P までは一気に増えても誤作動防止のため許可する）
+const SAFE_ALLOWANCE_LIMIT = 1000;
+
+// ★ 改ざんされていないか検証する関数（1,000 P 以下は自動修復して許可）
 function verifyLocalPoints() {
-  // まず100,000P以上の異常値チェックを優先する
+  // 1. 100,000 P 以上の明らかなチートチェック
   if (checkImpossiblePoints()) {
     return false;
   }
@@ -777,12 +780,21 @@ function verifyLocalPoints() {
 
   const points = Number(rawPoints) || 0;
   const used = Number(rawUsed) || 0;
+  const total = points + used;
   const expectedSig = generatePointSignature(getUserId(), points, used);
 
+  // 署名が一致しない場合
   if (savedSig !== expectedSig) {
+    // ★ 合計 1,000 P 以下なら誤作動や旧データ移行とみなして「許す（署名を自動修復）」
+    if (total <= SAFE_ALLOWANCE_LIMIT) {
+      savePointsSecurely(points, used, false);
+      return true;
+    }
+
+    // 1,000 P を超えていて、かつ署名が不正な場合のみ警告を出す
     isCheatDetected = true;
     if (detectedCheatPoints) {
-      detectedCheatPoints.textContent = (points + used).toLocaleString() + " P（データ改ざん）";
+      detectedCheatPoints.textContent = total.toLocaleString() + " P（不正な増加を検出）";
     }
     if (cheatResetModal) {
       cheatResetModal.classList.remove("hidden");
