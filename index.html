@@ -249,7 +249,10 @@
       <button id="about-btn" class="btn about-btn">📖 ゲームについて（遊び方）</button>
       <button id="feedback-btn" class="btn feedback-btn">💬 バグ報告・アップデート要望</button>
       <!-- ★ データ復元ボタンを追加 -->
-      <button id="restore-menu-btn" class="btn" style="background-color: #fd7e14;">🛟 データ復元（誤作動救済）</button>
+            <button id="restore-menu-btn" class="btn" style="background-color: #fd7e14;">🛟 データ復元（誤作動救済）</button>
+      <!-- ★ 開発者専用の通報管理ボタンを追加 -->
+      <button id="admin-menu-btn" class="btn" style="background-color: #343a40;">🛡️ 開発者管理（通報対応）</button>
+
       
       <!-- 公開時はコメントアウト推奨 -->
       <button id="reset-data-btn" class="reset-btn" style="width: 100%; margin-top: 15px;">🔧 テスト用：データリセット</button>
@@ -305,6 +308,44 @@
 
       <button id="confirm-restore-btn" class="btn">復元を実行する</button>
       <button id="close-restore-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
+    </div>
+  </div>
+
+   <!-- ★ プレイヤー通報モーダル -->
+  <div id="report-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3 style="color: #dc3545;">🚨 プレイヤーの通報</h3>
+      <p style="font-size: 14px; color: #333; margin-bottom: 10px;">
+        対象プレイヤー：<strong id="report-target-name"></strong><br>
+        <span style="font-size: 12px; color: #666;">（現在のポイント：<span id="report-target-points"></span>）</span>
+      </p>
+
+      <div style="text-align: left; margin-bottom: 10px;">
+        <label for="report-reason" style="font-size: 13px; font-weight: bold;">通報の理由：</label>
+        <select id="report-reason" class="feedback-select">
+          <option value="チート・不正なポイント数">⚠️ チート・不正なポイント数</option>
+          <option value="不適切なプレイヤー名">🚫 不適切なプレイヤー名</option>
+          <option value="その他の不正行為">❓ その他の不正行為</option>
+        </select>
+      </div>
+
+      <textarea id="report-detail" class="feedback-textarea" rows="3" maxlength="200" placeholder="詳しい状況があれば入力（任意・200文字以内）"></textarea>
+      <p id="report-error" style="color: #dc3545; font-size: 13px; min-height: 20px; margin: 5px 0;"></p>
+
+      <button id="send-report-btn" class="btn" style="background-color: #dc3545;">通報を送信する</button>
+      <button id="close-report-btn" class="btn back-btn" style="margin-top: 8px;">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- ★ 開発者専用：通報一覧＆リモートリセット管理モーダル -->
+  <div id="admin-modal" class="modal-overlay hidden">
+    <div class="modal-content ranking-modal-content">
+      <h3>🛡️ 開発者管理（通報リスト）</h3>
+      <p style="font-size: 12px; color: #666; margin-bottom: 10px;">
+        通報されたプレイヤーを選択してポイントリセットを実行できます。
+      </p>
+      <div id="admin-report-list" class="skin-grid"></div>
+      <button id="close-admin-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
     </div>
   </div>
 

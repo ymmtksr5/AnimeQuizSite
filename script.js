@@ -159,6 +159,21 @@ const restoreError = document.getElementById("restore-error");
 const confirmRestoreBtn = document.getElementById("confirm-restore-btn");
 const closeRestoreBtn = document.getElementById("close-restore-btn");
 
+// 通報モーダル＆開発者管理モーダルの要素
+const reportModal = document.getElementById("report-modal");
+const reportTargetName = document.getElementById("report-target-name");
+const reportTargetPoints = document.getElementById("report-target-points");
+const reportReason = document.getElementById("report-reason");
+const reportDetail = document.getElementById("report-detail");
+const reportError = document.getElementById("report-error");
+const sendReportBtn = document.getElementById("send-report-btn");
+const closeReportBtn = document.getElementById("close-report-btn");
+
+const adminMenuBtn = document.getElementById("admin-menu-btn");
+const adminModal = document.getElementById("admin-modal");
+const adminReportList = document.getElementById("admin-report-list");
+const closeAdminBtn = document.getElementById("close-admin-btn");
+
 const questModal = document.getElementById("quest-modal");
 const questList = document.getElementById("quest-list");
 const closeQuestBtn = document.getElementById("close-quest-btn");
@@ -963,9 +978,22 @@ nameSpan.textContent = (data.name || "ゲスト") + meLabel;
 const pointsSpan = document.createElement("span");
 pointsSpan.className = "ranking-points";
 pointsSpan.textContent = (data.points || 0) + " P";
-li.appendChild(rankSpan);
-li.appendChild(nameSpan);
-li.appendChild(pointsSpan);
+  li.appendChild(rankSpan);
+        li.appendChild(nameSpan);
+        li.appendChild(pointsSpan);
+
+        // ★ 自分以外のプレイヤーには「🚨 通報」ボタンを表示する
+        if (!isMe) {
+          const repBtn = document.createElement("button");
+          repBtn.className = "report-mini-btn";
+          repBtn.textContent = "🚨 通報";
+          repBtn.addEventListener("click", () => {
+            openReportModal(doc.id, data.name || "ゲスト", data.points || 0);
+          });
+          li.appendChild(repBtn);
+        }
+
+        rankingList.appendChild(li);
 rankingList.appendChild(li);
 rankIndex++;
 });
@@ -1529,7 +1557,8 @@ const UPDATE_LOGS = [
       "📊 クイズ中に「第○ / ○問」の表示と「途中でやめる」ボタンを追加しました。",
       "🛡️ ポイントの不正改造（チート）を防ぐセキュリティ対策を強化するためにポイントを100000以上すでに持っている人のポイントのすべてのデータを削除して、ランキングにも表示させないようにするシステムを作りました。",
       "☁️ 誤作動でデータがリセットされてしまっても、・・・のボタンからデータ復元を押して、開発者から教えてもらったコードを打ち込むと、データが復元されるようにしました。",
-      "📜 その他、ドラえもんのクイズの誤字、脱字を修正しました。また、ドラえもんのクイズの個数も増やしました。"
+      "📜 その他、ドラえもんのクイズの誤字、脱字を修正しました。また、ドラえもんのクイズの個数も増やしました。",
+      "🔨 通報機能を追加しましたが、現在開発途中でFirebaseを読み込むことができません。"
     ]
   },
   {
@@ -1666,3 +1695,193 @@ if (confirmRestoreBtn) {
     alert("🎉 データを復元しました！（所持：" + backup.points + " P / 使用済：" + backup.usedPoints + " P）");
   });
 }
+
+// ==========================================
+// ★ ランキング通報（レポート）＆開発者リモートリセットシステム
+// ==========================================
+const ADMIN_SECRET_PASS = "ADMIN-2026"; // ★ 開発者専用パスワード（好きな文字に変更可能）
+let currentReportTarget = null;
+
+// 通報モーダルを開く関数
+function openReportModal(targetUid, targetName, targetPoints) {
+  currentReportTarget = { uid: targetUid, name: targetName, points: targetPoints };
+  reportTargetName.textContent = targetName;
+  reportTargetPoints.textContent = targetPoints + " P";
+  reportDetail.value = "";
+  reportError.textContent = "";
+  if (rankingModal) rankingModal.classList.add("hidden");
+  reportModal.classList.remove("hidden");
+}
+
+if (closeReportBtn) {
+  closeReportBtn.addEventListener("click", () => {
+    reportModal.classList.add("hidden");
+  });
+}
+
+// 通報をFirebase（reportsコレクション）へ送信する
+if (sendReportBtn) {
+  sendReportBtn.addEventListener("click", () => {
+    if (!currentReportTarget) return;
+
+    sendReportBtn.disabled = true;
+    sendReportBtn.textContent = "送信中...";
+
+    db.collection("reports").add({
+      targetUid: currentReportTarget.uid,
+      targetName: currentReportTarget.name,
+      targetPoints: currentReportTarget.points,
+      reason: reportReason.value,
+      detail: reportDetail.value.trim(),
+      reporterName: getPlayerName() || "ゲスト",
+      reporterUid: getUserId(),
+      status: "pending",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    })
+    .then(() => {
+      sendReportBtn.disabled = false;
+      sendReportBtn.textContent = "通報を送信する";
+      reportModal.classList.add("hidden");
+      alert("通報を開発者に送信しました。ご協力ありがとうございます！");
+    })
+    .catch(error => {
+      console.error("通報送信エラー:", error);
+      sendReportBtn.disabled = false;
+      sendReportBtn.textContent = "通報を送信する";
+      reportError.textContent = "送信に失敗しました。Firebaseルールを確認してください。";
+    });
+  });
+}
+
+// 開発者管理メニューを開いたとき（パスワード確認）
+if (adminMenuBtn) {
+  adminMenuBtn.addEventListener("click", () => {
+    if (moreMenuModal) moreMenuModal.classList.add("hidden");
+    const pass = prompt("開発者パスワードを入力してください：");
+    if (pass !== ADMIN_SECRET_PASS) {
+      if (pass !== null) alert("パスワードが違います。");
+      return;
+    }
+    adminModal.classList.remove("hidden");
+    loadReportsForAdmin();
+  });
+}
+
+if (closeAdminBtn) {
+  closeAdminBtn.addEventListener("click", () => {
+    adminModal.classList.add("hidden");
+  });
+}
+
+// 開発者管理画面に通報リストを読み込む
+function loadReportsForAdmin() {
+  adminReportList.innerHTML = "<p style='text-align:center;'>読み込み中...</p>";
+
+  db.collection("reports")
+    .where("status", "==", "pending")
+    .get()
+    .then(snapshot => {
+      adminReportList.innerHTML = "";
+      if (snapshot.empty) {
+        adminReportList.innerHTML = "<p style='text-align:center; color:#666;'>現在未対応の通報はありません。</p>";
+        return;
+      }
+
+      snapshot.forEach(doc => {
+        const rep = doc.data();
+        const card = document.createElement("div");
+        card.className = "admin-report-card";
+
+        card.innerHTML =
+          "<div><strong>対象：</strong>" + rep.targetName + "（" + rep.targetPoints + " P）</div>" +
+          "<div><strong>理由：</strong>" + rep.reason + "</div>" +
+          (rep.detail ? "<div><strong>詳細：</strong>" + rep.detail + "</div>" : "") +
+          "<div style='font-size:11px; color:#666;'>通報者：" + rep.reporterName + "</div>";
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "admin-btn-row";
+
+        // 「ポイントリセットさせる」ボタン
+        const resetExecBtn = document.createElement("button");
+        resetExecBtn.className = "admin-reset-exec-btn";
+        resetExecBtn.textContent = "⚠️ ポイントリセットさせる";
+        resetExecBtn.addEventListener("click", () => {
+          const ok = confirm(
+            "【確認】\nプレイヤー「" + rep.targetName + "」（" + rep.targetPoints + " P）\nこの人にポイントリセットをさせますか？"
+          );
+          if (!ok) return;
+
+          executeRemotePointReset(doc.id, rep.targetUid, rep.targetName);
+        });
+
+        // 「問題なし（却下）」ボタン
+        const dismissBtn = document.createElement("button");
+        dismissBtn.className = "admin-dismiss-btn";
+        dismissBtn.textContent = "却下";
+        dismissBtn.addEventListener("click", () => {
+          db.collection("reports").doc(doc.id).update({ status: "dismissed" }).then(() => {
+            loadReportsForAdmin();
+          });
+        });
+
+        btnRow.appendChild(resetExecBtn);
+        btnRow.appendChild(dismissBtn);
+        card.appendChild(btnRow);
+        adminReportList.appendChild(card);
+      });
+    })
+    .catch(error => {
+      console.error("通報一覧取得エラー:", error);
+      adminReportList.innerHTML = "<p style='color:red;'>読み込みに失敗しました。</p>";
+    });
+}
+
+// 対象プレイヤーのポイントをリモートでリセット実行する関数
+function executeRemotePointReset(reportDocId, targetUid, targetName) {
+  // 1. ランキング上のポイントを即座に 0 P に書き換え、リセット命令フラグを立てる
+  db.collection("ranking").doc(targetUid).set({
+    name: targetName,
+    points: 0,
+    forceResetOrdered: true,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true })
+  .then(() => {
+    // 2. 通報のステータスを完了にする
+    return db.collection("reports").doc(reportDocId).update({ status: "resolved" });
+  })
+  .then(() => {
+    alert("「" + targetName + "」のポイントを 0 P にリセットしました！（相手がサイトを開いた際にも強制リセットが実行されます）");
+    loadReportsForAdmin();
+  })
+  .catch(error => {
+    console.error("リモートリセットエラー:", error);
+    alert("リセットの実行に失敗しました。Firebaseルールを確認してください。");
+  });
+}
+
+// ★ 起動時に「開発者から自分宛てにリセット命令が出ているか」をチェックする
+function checkRemoteResetOrder() {
+  const uid = getUserId();
+  if (!uid) return;
+
+  db.collection("ranking").doc(uid).get().then(doc => {
+    if (doc.exists && doc.data().forceResetOrdered === true) {
+      // リセット命令が来ていたら、ローカルのポイントとスキンを強制初期化してフラグを消す
+      savePointsSecurely(0, 0, true);
+      localStorage.removeItem("quizOwnedSkins");
+      localStorage.removeItem("quizEquippedSkin");
+      applySkin("default");
+      updatePointsDisplay();
+
+      db.collection("ranking").doc(uid).update({
+        points: 0,
+        forceResetOrdered: false
+      });
+
+      alert("⚠️ チート行為の通報が確認されたため、開発者によってポイントが 0 P にリセットされました。");
+    }
+  }).catch(() => {});
+}
+
+// ページ起動時にリモートリセット命令を確認
+checkRemoteResetOrder();
