@@ -20,6 +20,10 @@ let currentDifficulty = "";  // 選択された難易度名
 // ★ デイリークイズで出題する問題数
 const DAILY_QUIZ_COUNT = 5;
 
+  // ★ ありえないポイント数の上限ライン（100,000 P 以上はチートとみなす）
+const IMPOSSIBLE_POINTS_LIMIT = 100000;
+let isCheatDetected = false;
+
 // ★ ジャンル別クイズで出題する最大問題数（※好きな数に変更できます）
 const GENRE_QUIZ_COUNT = 10;
 
@@ -703,12 +707,6 @@ function savePointsSecurely(points, usedPoints) {
   localStorage.setItem("quizPointSignature", sig);
 }
 
-// ★ 改ざんされていないか検証する関数
-function verifyLocalPoints() {
-  // ★ ありえないポイント数の上限ライン（100,000 P 以上はチートとみなす）
-const IMPOSSIBLE_POINTS_LIMIT = 100000;
-let isCheatDetected = false;
-
 // ★ 不可能なポイント数を持っていないかチェックする関数
 function checkImpossiblePoints() {
   const rawPoints = Number(localStorage.getItem("quizUserPoints")) || 0;
@@ -779,24 +777,6 @@ if (forceResetPointsBtn) {
     }
     alert("ポイントとスキンを初期状態（0 P）にリセットしました。ルールを守って楽しく遊んでね！");
   });
-}
-
-  // まだ一度も保存されていない初期状態ならOK
-  if (rawPoints === null && rawUsed === null) {
-    return true;
-  }
-
-  const points = Number(rawPoints) || 0;
-  const used = Number(rawUsed) || 0;
-  const expectedSig = generatePointSignature(getUserId(), points, used);
-
-  // 署名が一致しない（＝開発者ツールで勝手に書き換えられた！）
-  if (savedSig !== expectedSig) {
-    alert("⚠️ データの不正な書き換えが検知されたため、ポイントをリセットしました。");
-    savePointsSecurely(0, 0);
-    return false;
-  }
-  return true;
 }
 
 // 現在の所持ポイントを取得する関数
