@@ -760,3 +760,110 @@ body {
   border-radius: 5px;
   cursor: pointer;
 }
+
+/* --- フレンド機能のデザイン --- */
+.friends-btn {
+  background-color: #17a2b8;
+  font-weight: bold;
+}
+
+.friends-btn:hover {
+  background-color: #138496;
+}
+
+.friend-mini-btn {
+  margin-left: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  background-color: #d1ecf1;
+  color: #0c5460;
+  border: 1px solid #bee5eb;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.friend-mini-btn:hover:not(:disabled) {
+  background-color: #17a2b8;
+  color: white;
+}
+
+.friend-mini-btn:disabled {
+  background-color: #e9ecef;
+  color: #6c757d;
+  border-color: #ced4da;
+  cursor: default;
+}
+
+.friend-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background-color: #fff;
+  font-size: 13px;
+}
+
+.friend-accept-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  background-color: #28a745;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-right: 4px;
+}
+
+.friend-reject-btn {
+  padding: 4px 8px;
+  font-size: 12px;
+  background-color: #6c757d;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* --- 連続ログインボーナススタンプのデザイン --- */
+.login-stamp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.login-stamp-card {
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  padding: 8px 4px;
+  background-color: #f8f9fa;
+  font-size: 12px;
+  text-align: center;
+}
+
+.login-stamp-card.past {
+  background-color: #e9ecef;
+  color: #6c757d;
+}
+
+.login-stamp-card.today {
+  border: 2px solid #ff6b6b;
+  background-color: #fff5f5;
+  font-weight: bold;
+  transform: scale(1.04);
+  box-shadow: 0 2px 8px rgba(255, 107, 107, 0.25);
+}
+
+.login-stamp-day {
+  font-size: 11px;
+  color: #555;
+  margin-bottom: 3px;
+}
+
+.login-stamp-reward {
+  font-size: 14px;
+  font-weight: bold;
+  color: #d97706;
+}

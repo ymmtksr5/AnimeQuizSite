@@ -55,7 +55,9 @@
         <button id="skin-btn" class="btn skin-btn">🎨 スキン</button>
       </div>
 
-      <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
+        <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
+      <!-- ★ フレンドリストボタンを追加 -->
+      <button id="friends-btn" class="btn friends-btn">👥 フレンドリスト</button>
       <!-- ↑ ここまででホーム画面は終わり！スッキリします -->
     </div>
 
@@ -346,6 +348,46 @@
       </p>
       <div id="admin-report-list" class="skin-grid"></div>
       <button id="close-admin-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ★ フレンドリスト＆届いた申請モーダル -->
+  <div id="friends-modal" class="modal-overlay hidden">
+    <div class="modal-content ranking-modal-content">
+      <h3>👥 フレンド</h3>
+
+      <!-- 届いているフレンド申請エリア -->
+      <div style="text-align: left; margin-bottom: 12px;">
+        <h4 style="font-size: 14px; color: #d63384; margin: 0 0 6px;">📩 届いているフレンド申請</h4>
+        <div id="friend-requests-list" class="skin-grid" style="max-height: 140px;"></div>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid #dee2e6; margin: 10px 0;">
+
+      <!-- 登録済みのフレンド一覧エリア -->
+      <div style="text-align: left;">
+        <h4 style="font-size: 14px; color: #0056b3; margin: 0 0 6px;">🤝 フレンドリスト</h4>
+        <div id="friends-list-container" class="skin-grid" style="max-height: 180px;"></div>
+      </div>
+
+      <button id="close-friends-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ★ 連続ログインボーナスモーダル -->
+  <div id="login-bonus-modal" class="modal-overlay hidden" style="z-index: 2000;">
+    <div class="modal-content about-modal-content">
+      <div class="update-badge">DAILY LOGIN BONUS</div>
+      <h3 style="margin: 8px 0;">🎁 ログインボーナス！</h3>
+      <p id="login-streak-text" style="font-size: 15px; font-weight: bold; color: #d63384; margin: 6px 0;"></p>
+      <p id="login-reset-notice" style="font-size: 12px; color: #dc3545; margin: 4px 0;"></p>
+
+      <!-- 1日目〜7日目のスタンプ一覧 -->
+      <div id="login-stamp-grid" class="login-stamp-grid"></div>
+
+      <button id="claim-login-bonus-btn" class="btn" style="background-color: #ff6b6b; font-weight: bold; margin-top: 15px;">
+        🎁 ボーナスを受け取る！
+      </button>
     </div>
   </div>
 

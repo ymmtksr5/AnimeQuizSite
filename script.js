@@ -174,6 +174,20 @@ const adminModal = document.getElementById("admin-modal");
 const adminReportList = document.getElementById("admin-report-list");
 const closeAdminBtn = document.getElementById("close-admin-btn");
 
+// フレンドモーダルの要素
+const friendsBtn = document.getElementById("friends-btn");
+const friendsModal = document.getElementById("friends-modal");
+const friendRequestsList = document.getElementById("friend-requests-list");
+const friendsListContainer = document.getElementById("friends-list-container");
+const closeFriendsBtn = document.getElementById("close-friends-btn");
+
+// ログインボーナスモーダルの要素
+const loginBonusModal = document.getElementById("login-bonus-modal");
+const loginStreakText = document.getElementById("login-streak-text");
+const loginResetNotice = document.getElementById("login-reset-notice");
+const loginStampGrid = document.getElementById("login-stamp-grid");
+const claimLoginBonusBtn = document.getElementById("claim-login-bonus-btn");
+
 const questModal = document.getElementById("quest-modal");
 const questList = document.getElementById("quest-list");
 const closeQuestBtn = document.getElementById("close-quest-btn");
@@ -673,16 +687,17 @@ syncScoreToCloud();
 }
 }
 confirmInitialNameBtn.addEventListener("click", () => {
-const name = initialNameInput.value.trim();
-if (!name) {
-alert("名前を入力してください！");
-return;
-}
-localStorage.setItem("quizPlayerName", name);
-displayPlayerName.textContent = name;
-showOnlyScreen(startScreen);
-pointsHeader.classList.remove("hidden");
-syncScoreToCloud();
+  const name = initialNameInput.value.trim();
+  if (!name) {
+    alert("名前を入力してください！");
+    return;
+  }
+  localStorage.setItem("quizPlayerName", name);
+  displayPlayerName.textContent = name;
+  showOnlyScreen(startScreen);
+  pointsHeader.classList.remove("hidden");
+  syncScoreToCloud();
+  checkDailyLoginBonus(); // ★ 初回登録直後にも1日目ボーナスを出す！
 });
 changeNameBtn.addEventListener("click", () => {
 newNameInput.value = getPlayerName();
@@ -982,8 +997,23 @@ pointsSpan.textContent = (data.points || 0) + " P";
         li.appendChild(nameSpan);
         li.appendChild(pointsSpan);
 
-        // ★ 自分以外のプレイヤーには「🚨 通報」ボタンを表示する
+          // ★ 自分以外のプレイヤーには「🤝 フレンドになる」と「🚨 通報」ボタンを表示する
         if (!isMe) {
+          const isAlreadyFriend = cachedFriendIds.includes(doc.id);
+
+          const friendAddBtn = document.createElement("button");
+          friendAddBtn.className = "friend-mini-btn";
+          if (isAlreadyFriend) {
+            friendAddBtn.textContent = "🤝 フレンド済";
+            friendAddBtn.disabled = true;
+          } else {
+            friendAddBtn.textContent = "🤝 フレンドになる";
+            friendAddBtn.addEventListener("click", () => {
+              sendFriendRequest(doc.id, data.name || "ゲスト", friendAddBtn);
+            });
+          }
+          li.appendChild(friendAddBtn);
+
           const repBtn = document.createElement("button");
           repBtn.className = "report-mini-btn";
           repBtn.textContent = "🚨 通報";
@@ -1452,6 +1482,8 @@ localStorage.removeItem("quizOwnedSkins");
 localStorage.removeItem("quizEquippedSkin");
 localStorage.removeItem("quizDailyQuestDate");
 localStorage.removeItem("quizDailyQuestList");
+localStorage.removeItem("quizLastLoginClaimDate");
+localStorage.removeItem("quizLoginStreak");
 initialNameInput.value = "";
 applySkin("default");
 updatePointsDisplay();
@@ -1885,3 +1917,351 @@ function checkRemoteResetOrder() {
 
 // ページ起動時にリモートリセット命令を確認
 checkRemoteResetOrder();
+
+// ==========================================
+// ★ フレンド申請＆フレンドリスト管理システム
+// ==========================================
+let cachedFriendIds = [];
+
+// 自分のフレンド一覧をクラウドから読み込む関数
+function loadMyFriends(renderUI) {
+  const myUid = getUserId();
+  if (!myUid) return;
+
+  db.collection("users").doc(myUid).collection("friends")
+    .get()
+    .then(snapshot => {
+      cachedFriendIds = [];
+      const friendsData = [];
+      snapshot.forEach(doc => {
+        cachedFriendIds.push(doc.id);
+        friendsData.push({ uid: doc.id, ...doc.data() });
+      });
+
+      if (renderUI) {
+        renderFriendsUI(friendsData);
+      }
+    })
+    .catch(err => console.error("フレンド読み込みエラー:", err));
+}
+
+// フレンドリストのUIを描画し、最新のポイントをrankingから取得して表示
+function renderFriendsUI(friendsData) {
+  friendsListContainer.innerHTML = "";
+
+  if (friendsData.length === 0) {
+    friendsListContainer.innerHTML = "<p style='color:#666; font-size:13px; text-align:center;'>まだフレンドがいません。ランキングから申請してみよう！</p>";
+    return;
+  }
+
+  friendsData.forEach(f => {
+    const card = document.createElement("div");
+    card.className = "friend-card";
+
+    const leftDiv = document.createElement("div");
+    leftDiv.innerHTML = "<strong>" + (f.name || "ゲスト") + "</strong>";
+
+    const rightDiv = document.createElement("div");
+    rightDiv.style.fontWeight = "bold";
+    rightDiv.style.color = "#d97706";
+    rightDiv.textContent = "読込中...";
+
+    // フレンドの最新ポイントと最新名を ranking コレクションから取得
+    db.collection("ranking").doc(f.uid).get().then(doc => {
+      if (doc.exists) {
+        const latest = doc.data();
+        leftDiv.innerHTML = "<strong>" + (latest.name || f.name) + "</strong>";
+        rightDiv.textContent = (latest.points || 0) + " P";
+      } else {
+        rightDiv.textContent = "0 P";
+      }
+    });
+
+    card.appendChild(leftDiv);
+    card.appendChild(rightDiv);
+    friendsListContainer.appendChild(card);
+  });
+}
+
+// 自分宛てに届いている未処理のフレンド申請を取得・バッジ更新
+function loadIncomingFriendRequests(renderUI) {
+  const myUid = getUserId();
+  if (!myUid) return;
+
+  db.collection("friendRequests")
+    .where("toUid", "==", myUid)
+    .where("status", "==", "pending")
+    .get()
+    .then(snapshot => {
+      const count = snapshot.size;
+      if (friendsBtn) {
+        if (count > 0) {
+          friendsBtn.textContent = "👥 フレンドリスト（📩 申請 " + count + "件！）";
+        } else {
+          friendsBtn.textContent = "👥 フレンドリスト";
+        }
+      }
+
+      if (renderUI) {
+        friendRequestsList.innerHTML = "";
+        if (snapshot.empty) {
+          friendRequestsList.innerHTML = "<p style='color:#666; font-size:12px; text-align:center;'>届いている申請はありません</p>";
+          return;
+        }
+
+        snapshot.forEach(doc => {
+          const req = doc.data();
+          const card = document.createElement("div");
+          card.className = "friend-card";
+
+          const nameSpan = document.createElement("span");
+          nameSpan.innerHTML = "<strong>" + (req.fromName || "ゲスト") + "</strong> から申請";
+
+          const btnBox = document.createElement("div");
+
+          // 「許可」ボタン
+          const acceptBtn = document.createElement("button");
+          acceptBtn.className = "friend-accept-btn";
+          acceptBtn.textContent = "許可";
+          acceptBtn.addEventListener("click", () => {
+            acceptFriendRequest(doc.id, req.fromUid, req.fromName);
+          });
+
+          // 「拒否」ボタン
+          const rejectBtn = document.createElement("button");
+          rejectBtn.className = "friend-reject-btn";
+          rejectBtn.textContent = "拒否";
+          rejectBtn.addEventListener("click", () => {
+            db.collection("friendRequests").doc(doc.id).update({ status: "rejected" }).then(() => {
+              loadIncomingFriendRequests(true);
+            });
+          });
+
+          btnBox.appendChild(acceptBtn);
+          btnBox.appendChild(rejectBtn);
+          card.appendChild(nameSpan);
+          card.appendChild(btnBox);
+          friendRequestsList.appendChild(card);
+        });
+      }
+    })
+    .catch(err => console.error("フレンド申請取得エラー:", err));
+}
+
+// 相手へフレンド申請を送る関数
+function sendFriendRequest(targetUid, targetName, btnElement) {
+  const myUid = getUserId();
+  const myName = getPlayerName() || "ゲスト";
+
+  if (myUid === targetUid) return;
+
+  btnElement.disabled = true;
+  btnElement.textContent = "送信中...";
+
+  // 同じ組み合わせのIDにして二重申請を防ぐ
+  const reqId = myUid + "_to_" + targetUid;
+
+  db.collection("friendRequests").doc(reqId).set({
+    fromUid: myUid,
+    fromName: myName,
+    toUid: targetUid,
+    toName: targetName,
+    status: "pending",
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  })
+  .then(() => {
+    btnElement.textContent = "申請済み";
+    alert("「" + targetName + "」にフレンド申請を送りました！相手が許可するとフレンドリストに追加されます。");
+  })
+  .catch(err => {
+    console.error("フレンド申請送信エラー:", err);
+    btnElement.disabled = false;
+    btnElement.textContent = "🤝 フレンドになる";
+    alert("申請の送信に失敗しました。Firebaseルールを確認してください。");
+  });
+}
+
+// フレンド申請を「許可」して双方のフレンドリストに追加する関数
+function acceptFriendRequest(reqDocId, fromUid, fromName) {
+  const myUid = getUserId();
+  const myName = getPlayerName() || "ゲスト";
+
+  // 1. 自分のフレンドリストに相手を追加
+  const addMine = db.collection("users").doc(myUid).collection("friends").doc(fromUid).set({
+    name: fromName,
+    addedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  // 2. 相手のフレンドリストにも自分を追加
+  const addTheirs = db.collection("users").doc(fromUid).collection("friends").doc(myUid).set({
+    name: myName,
+    addedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  // 3. 申請のステータスを「accepted（承認済み）」に更新
+  const updateReq = db.collection("friendRequests").doc(reqDocId).update({
+    status: "accepted"
+  });
+
+  Promise.all([addMine, addTheirs, updateReq])
+    .then(() => {
+      alert("🎉 「" + fromName + "」とフレンドになりました！");
+      loadIncomingFriendRequests(true);
+      loadMyFriends(true);
+    })
+    .catch(err => {
+      console.error("フレンド承認エラー:", err);
+      alert("承認処理に失敗しました。Firebaseルールを確認してください。");
+    });
+}
+
+// フレンドボタン＆閉じるボタンのイベント
+if (friendsBtn) {
+  friendsBtn.addEventListener("click", () => {
+    friendsModal.classList.remove("hidden");
+    loadIncomingFriendRequests(true);
+    loadMyFriends(true);
+  });
+}
+
+if (closeFriendsBtn) {
+  closeFriendsBtn.addEventListener("click", () => {
+    friendsModal.classList.add("hidden");
+  });
+}
+
+// ページ起動時にフレンド情報と届いている申請をチェック
+loadMyFriends(false);
+loadIncomingFriendRequests(false);
+
+// ==========================================
+// ★ 連続ログインボーナスシステム（毎日連続で報酬UP）
+// ==========================================
+const LOGIN_BONUS_REWARDS = [1, 3, 5, 7, 10, 15, 20]; // 1日目〜7日目以降のもらえるポイント
+let pendingLoginBonus = null;
+
+// 「昨日」の日付文字列（YYYY-MM-DD）を取得する関数
+function getYesterdayString() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return year + "-" + month + "-" + day;
+}
+
+// ログイン状態をチェックして、今日まだ受け取っていなければモーダルを表示
+function checkDailyLoginBonus() {
+  // 名前登録がまだ終わっていない場合は出さない
+  if (!getPlayerName()) return;
+  // チート検出ロック中も出さない
+  if (isCheatDetected) return;
+
+  const today = getTodayString();
+  const yesterday = getYesterdayString();
+  const lastClaimDate = localStorage.getItem("quizLastLoginClaimDate");
+
+  // すでに今日の分を受け取り済みなら何もしない
+  if (lastClaimDate === today) return;
+
+  const prevStreak = Number(localStorage.getItem("quizLoginStreak")) || 0;
+  let newStreak = 1;
+  let wasReset = false;
+
+  if (lastClaimDate === yesterday) {
+    // 昨日もログインしていたので連続記録 +1！
+    newStreak = prevStreak + 1;
+  } else {
+    // 初めてのログイン、または1日以上空いたので1日目に戻る
+    newStreak = 1;
+    if (prevStreak > 0) {
+      wasReset = true;
+    }
+  }
+
+  // 7日目以降は最大報酬（配列の最後：10P）を維持
+  const rewardIndex = Math.min(newStreak - 1, LOGIN_BONUS_REWARDS.length - 1);
+  const rewardPoints = LOGIN_BONUS_REWARDS[rewardIndex];
+
+  pendingLoginBonus = {
+    today: today,
+    streak: newStreak,
+    reward: rewardPoints
+  };
+
+  // 画面にテキストとスタンプを表示
+  loginStreakText.textContent = "🔥 連続ログイン " + newStreak + " 日目！（本日 +" + rewardPoints + " P）";
+  if (wasReset) {
+    loginResetNotice.textContent = "※連続ログインが途切れたため、1日目からのスタートになりました！";
+    } else if (newStreak >= LOGIN_BONUS_REWARDS.length) {
+    const maxPts = LOGIN_BONUS_REWARDS[LOGIN_BONUS_REWARDS.length - 1];
+    loginResetNotice.textContent = "✨ 連続ログイン最大ボーナス達成中！毎日 +" + maxPts + " P ゲット！";
+  } else {
+    loginResetNotice.textContent = "※明日も連続でログインすると報酬がアップします！";
+  }
+
+  renderLoginStamps(newStreak);
+  claimLoginBonusBtn.textContent = "🎁 +" + rewardPoints + " P を受け取る！";
+  loginBonusModal.classList.remove("hidden");
+}
+
+// 1日目〜7日目のスタンプカードを描画する関数
+function renderLoginStamps(currentStreak) {
+  loginStampGrid.innerHTML = "";
+  const activeDay = Math.min(currentStreak, LOGIN_BONUS_REWARDS.length);
+
+  LOGIN_BONUS_REWARDS.forEach((pts, idx) => {
+    const dayNum = idx + 1;
+    const card = document.createElement("div");
+    card.className = "login-stamp-card";
+
+    if (dayNum < activeDay) {
+      card.classList.add("past");
+    } else if (dayNum === activeDay) {
+      card.classList.add("today");
+    }
+
+    const dayLabel = document.createElement("div");
+    dayLabel.className = "login-stamp-day";
+    dayLabel.textContent = dayNum === 7 ? "7日目〜" : dayNum + "日目";
+
+    const rewardLabel = document.createElement("div");
+    rewardLabel.className = "login-stamp-reward";
+    if (dayNum < activeDay) {
+      rewardLabel.textContent = "✅ 済";
+    } else if (dayNum === activeDay) {
+      rewardLabel.textContent = "🎁 +" + pts + "P";
+    } else {
+      rewardLabel.textContent = "+" + pts + "P";
+    }
+
+    card.appendChild(dayLabel);
+    card.appendChild(rewardLabel);
+    loginStampGrid.appendChild(card);
+  });
+}
+
+// 「🎁 ボーナスを受け取る！」ボタンを押したときの処理
+if (claimLoginBonusBtn) {
+  claimLoginBonusBtn.addEventListener("click", () => {
+    if (!pendingLoginBonus) return;
+
+    localStorage.setItem("quizLastLoginClaimDate", pendingLoginBonus.today);
+    localStorage.setItem("quizLoginStreak", pendingLoginBonus.streak);
+
+    addPoints(pendingLoginBonus.reward);
+    if (typeof playCorrectSound === "function") {
+      playCorrectSound();
+    }
+
+    const gotPoints = pendingLoginBonus.reward;
+    const streakCount = pendingLoginBonus.streak;
+    pendingLoginBonus = null;
+
+    loginBonusModal.classList.add("hidden");
+    alert("🎉 連続ログイン " + streakCount + " 日目ボーナス！ +" + gotPoints + " P を獲得しました！");
+  });
+}
+
+// ページ起動時にログインボーナスをチェック
+checkDailyLoginBonus();
