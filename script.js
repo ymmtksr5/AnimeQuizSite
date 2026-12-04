@@ -16,7 +16,13 @@ const GENRE_QUIZ_COUNT = 10;
 const IMPOSSIBLE_POINTS_LIMIT = 100000; // 10万P以上はチートとみなす
 const SAFE_ALLOWANCE_LIMIT = 1000;      // 1,000P以下は誤作動防止で自動許可
 const SECRET_RESTORE_CODE = "RESTORE-7749"; // 誤作動時の復元コード
-const ADMIN_SECRET_PASS = "ADMIN-2026";     // 開発者管理画面のパスワード
+// ★ 運営管理者リスト（ここに追加したメンバーだけが管理画面に入れます）
+const ADMIN_ACCOUNTS = [
+  { id: "owner",  pass: "ADMIN-2026", label: "開発者（オーナー）" },
+  { id: "sub1",   pass: "ADMIN-2026", label: "運営スタッフ1" },
+  { id: "sub2",   pass: "ADMIN-2026", label: "運営スタッフ2" }
+];
+let currentAdminLabel = "ADMIN-2026";
 let isCheatDetected = false;
 
 // ★ 連続ログインボーナス報酬（1日目〜7日目以降）
@@ -67,7 +73,9 @@ const SHOP_SKINS = [
   { id: "forest",   name: "フォレストグリーン",     price: 15, bg: "linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)" },
   { id: "lavender", name: "ラベンダーミスト",       price: 25, bg: "linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)" },
   { id: "gold",     name: "ロイヤルゴールド",       price: 40, bg: "linear-gradient(135deg, #fddb92 0%, #d1fdff 100%)" },
-  { id: "galaxy",   name: "ミッドナイトギャラクシー", price: 60, bg: "linear-gradient(135deg, #30cfd0 0%, #330867 100%)" }
+  { id: "galaxy",   name: "ミッドナイトギャラクシー", price: 60, bg: "linear-gradient(135deg, #30cfd0 0%, #330867 100%)" },
+  { id: "burn",   name: "バーンレッド", price: 80, bg: "linear-gradient(135deg, #ff7e7e 0%, #a32d2d 100%)" },
+  { id: "ying",   name: "陰陽ブラック", price: 80, bg: "linear-gradient(135deg, #000000 0%, #a5a5a5 100%)" }
 ];
 
 let selectedQuestions = [];
@@ -165,6 +173,7 @@ const closeAboutBtn = document.getElementById("close-about-btn");
 const questModal = document.getElementById("quest-modal");
 const questList = document.getElementById("quest-list");
 const closeQuestBtn = document.getElementById("close-quest-btn");
+const reshuffleQuestBtn = document.getElementById("reshuffle-quest-btn"); // ★ 追加
 
 const menuDotsBtn = document.getElementById("menu-dots-btn");
 const moreMenuModal = document.getElementById("more-menu-modal");
@@ -200,6 +209,132 @@ const sendReportBtn = document.getElementById("send-report-btn");
 const closeReportBtn = document.getElementById("close-report-btn");
 
 const adminMenuBtn = document.getElementById("admin-menu-btn");
+const adminLoggedInAs = document.getElementById("admin-logged-in-as");
+const adminBannedList = document.getElementById("admin-banned-list");
+
+// 通報リストの描画（「リセット」に加えて「🚫 BANする」ボタンも追加）
+function loadReportsForAdmin() {
+  adminReportList.innerHTML = "<p style='text-align:center;'>読み込み中...</p>";
+
+  supabaseClient
+    .from("reports")
+    .select("*")
+    .eq("status", "pending")
+    .then(({ data, error }) => {
+      adminReportList.innerHTML = "";
+      if (error || !data || data.length === 0) {
+        adminReportList.innerHTML = "<p style='text-align:center; color:#666;'>現在未対応の通報はありません。</p>";
+        return;
+      }
+
+      data.forEach(rep => {
+        const card = document.createElement("div");
+        card.className = "admin-report-card";
+        card.innerHTML =
+          "<div><strong>対象：</strong>" + rep.target_name + "（" + rep.target_points + " P）</div>" +
+          "<div><strong>理由：</strong>" + rep.reason + "</div>" +
+          (rep.detail ? "<div><strong>詳細：</strong>" + rep.detail + "</div>" : "") +
+          "<div style='font-size:11px; color:#666;'>通報者：" + rep.reporter_name + "</div>";
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "admin-btn-row";
+
+        // 1. ポイントリセットボタン
+        const resetExecBtn = document.createElement("button");
+        resetExecBtn.className = "admin-reset-exec-btn";
+        resetExecBtn.style.backgroundColor = "#fd7e14";
+        resetExecBtn.textContent = "🔄 0Pリセット";
+        resetExecBtn.addEventListener("click", () => {
+          if (!confirm("プレイヤー「" + rep.target_name + "」にポイントリセットをさせますか？")) return;
+          executeRemotePointReset(rep.id, rep.target_uid, rep.target_name);
+        });
+
+        // 2. アクセス禁止（BAN）ボタン
+        const banExecBtn = document.createElement("button");
+        banExecBtn.className = "admin-reset-exec-btn";
+        banExecBtn.textContent = "🚫 アクセス禁止";
+        banExecBtn.addEventListener("click", () => {
+          if (!confirm("【重要】\nプレイヤー「" + rep.target_name + "」をサイト閲覧禁止（BAN）にしますか？")) return;
+          executeUserBan(rep.id, rep.target_uid, rep.target_name, rep.reason);
+        });
+
+        // 3. 却下ボタン
+        const dismissBtn = document.createElement("button");
+        dismissBtn.className = "admin-dismiss-btn";
+        dismissBtn.textContent = "却下";
+        dismissBtn.addEventListener("click", () => {
+          supabaseClient.from("reports").update({ status: "dismissed" }).eq("id", rep.id).then(() => {
+            loadReportsForAdmin();
+          });
+        });
+
+        btnRow.appendChild(resetExecBtn);
+        btnRow.appendChild(banExecBtn);
+        btnRow.appendChild(dismissBtn);
+        card.appendChild(btnRow);
+        adminReportList.appendChild(card);
+      });
+    });
+}
+
+// 対象ユーザーをBANする関数
+function executeUserBan(reportId, targetUid, targetName, reason) {
+  Promise.all([
+    supabaseClient.from("banned_users").upsert({
+      user_id: targetUid,
+      player_name: targetName,
+      reason: reason || "繰り返しの違反行為",
+      banned_by: currentAdminLabel
+    }),
+    supabaseClient.from("ranking").update({ points: 0, is_banned: true }).eq("user_id", targetUid),
+    supabaseClient.from("reports").update({ status: "banned" }).eq("id", reportId)
+  ]).then(() => {
+    alert("🚫 「" + targetName + "」をアクセス禁止（BAN）にしました！");
+    loadReportsForAdmin();
+    loadBannedUsersForAdmin();
+  });
+}
+
+// 現在BAN中のユーザー一覧を読み込み、解除できるようにする関数
+function loadBannedUsersForAdmin() {
+  if (!adminBannedList) return;
+  adminBannedList.innerHTML = "<p style='text-align:center;'>読み込み中...</p>";
+
+  supabaseClient
+    .from("banned_users")
+    .select("*")
+    .then(({ data }) => {
+      adminBannedList.innerHTML = "";
+      if (!data || data.length === 0) {
+        adminBannedList.innerHTML = "<p style='text-align:center; color:#666;'>現在BAN中のユーザーはいません。</p>";
+        return;
+      }
+
+      data.forEach(user => {
+        const card = document.createElement("div");
+        card.className = "friend-card";
+        card.innerHTML = "<div><strong>" + (user.player_name || "不明") + "</strong><br><span style='font-size:11px; color:#666;'>対応：" + (user.banned_by || "運営") + "</span></div>";
+
+        const unbanBtn = document.createElement("button");
+        unbanBtn.className = "friend-accept-btn";
+        unbanBtn.textContent = "🔓 BAN解除";
+        unbanBtn.addEventListener("click", () => {
+          if (!confirm("「" + user.player_name + "」のアクセス禁止を解除しますか？")) return;
+          Promise.all([
+            supabaseClient.from("banned_users").delete().eq("user_id", user.user_id),
+            supabaseClient.from("ranking").update({ is_banned: false }).eq("user_id", user.user_id)
+          ]).then(() => {
+            alert("「" + user.player_name + "」のBANを解除しました。");
+            loadBannedUsersForAdmin();
+          });
+        });
+
+        card.appendChild(unbanBtn);
+        adminBannedList.appendChild(card);
+      });
+    });
+}
+
 const adminModal = document.getElementById("admin-modal");
 const adminReportList = document.getElementById("admin-report-list");
 const closeAdminBtn = document.getElementById("close-admin-btn");
@@ -626,36 +761,84 @@ pointsHeader.classList.remove("hidden");
 syncScoreToCloud();
 }
 }
-confirmInitialNameBtn.addEventListener("click", () => {
-const name = initialNameInput.value.trim();
-if (!name) {
-alert("名前を入力してください！");
-return;
+// ★ 同じ名前がすでに使われていないか Supabase でチェックする関数
+async function isPlayerNameTaken(targetName) {
+  const myUid = getUserId();
+  const { data, error } = await supabaseClient
+    .from("ranking")
+    .select("user_id, name")
+    .ilike("name", targetName); // 大文字・小文字を区別せず一致チェック
+
+  if (error) {
+    console.error("名前重複チェックエラー:", error);
+    return false;
+  }
+  // 自分以外のユーザーで同じ名前があれば true（使用済み）
+  return (data || []).some(row => row.user_id !== myUid);
 }
-localStorage.setItem("quizPlayerName", name);
-displayPlayerName.textContent = name;
-showOnlyScreen(startScreen);
-pointsHeader.classList.remove("hidden");
-syncScoreToCloud();
-checkDailyLoginBonus();
+
+// 最初の画面で「この名前ではじめる」を押したとき（重複チェック付き）
+confirmInitialNameBtn.addEventListener("click", async () => {
+  const name = initialNameInput.value.trim();
+  if (!name) {
+    alert("名前を入力してください！");
+    return;
+  }
+
+  confirmInitialNameBtn.disabled = true;
+  confirmInitialNameBtn.textContent = "確認中...";
+
+  const taken = await isPlayerNameTaken(name);
+  confirmInitialNameBtn.disabled = false;
+  confirmInitialNameBtn.textContent = "この名前ではじめる";
+
+  if (taken) {
+    alert("⚠️ その名前「" + name + "」はすでに他のプレイヤーが使っています！別の名前を入力してください。");
+    return;
+  }
+
+  localStorage.setItem("quizPlayerName", name);
+  displayPlayerName.textContent = name;
+  showOnlyScreen(startScreen);
+  pointsHeader.classList.remove("hidden");
+  syncScoreToCloud();
+  checkDailyLoginBonus();
 });
+
+// ホーム画面の「✏️ 名前を変更」を押したとき
 changeNameBtn.addEventListener("click", () => {
-newNameInput.value = getPlayerName();
-nameChangeError.textContent = "";
-nameChangeModal.classList.remove("hidden");
+  newNameInput.value = getPlayerName();
+  nameChangeError.textContent = "";
+  nameChangeModal.classList.remove("hidden");
 });
+
 closeNameModalBtn.addEventListener("click", () => nameChangeModal.classList.add("hidden"));
-confirmNameChangeBtn.addEventListener("click", () => {
-const newName = newNameInput.value.trim();
-if (!newName) {
-nameChangeError.textContent = "1文字以上の名前を入力してください。";
-return;
-}
-localStorage.setItem("quizPlayerName", newName);
-displayPlayerName.textContent = newName;
-nameChangeModal.classList.add("hidden");
-syncScoreToCloud();
-alert("プレイヤー名を「" + newName + "」に変更しました！");
+
+// 名前変更モーダルで「変更する」を押したとき（重複チェック付き）
+confirmNameChangeBtn.addEventListener("click", async () => {
+  const newName = newNameInput.value.trim();
+  if (!newName) {
+    nameChangeError.textContent = "1文字以上の名前を入力してください。";
+    return;
+  }
+
+  confirmNameChangeBtn.disabled = true;
+  confirmNameChangeBtn.textContent = "確認中...";
+
+  const taken = await isPlayerNameTaken(newName);
+  confirmNameChangeBtn.disabled = false;
+  confirmNameChangeBtn.textContent = "変更する";
+
+  if (taken) {
+    nameChangeError.textContent = "⚠️ その名前はすでに使われています。別の名前にしてください。";
+    return;
+  }
+
+  localStorage.setItem("quizPlayerName", newName);
+  displayPlayerName.textContent = newName;
+  nameChangeModal.classList.add("hidden");
+  syncScoreToCloud();
+  alert("プレイヤー名を「" + newName + "」に変更しました！");
 });
 function updateDailyButtonState() {
 const lastPlayedDate = localStorage.getItem("dailyQuizPlayedDate");
@@ -759,6 +942,21 @@ openReportModal(player.user_id, player.name || "ゲスト", player.points || 0);
 });
 li.appendChild(repBtn);
 }
+
+// ★ 運営ログイン中（currentAdminLabelがあるとき）はランキングから直接BANできる
+          if (currentAdminLabel) {
+            const directBanBtn = document.createElement("button");
+            directBanBtn.className = "report-mini-btn";
+            directBanBtn.style.backgroundColor = "#343a40";
+            directBanBtn.style.color = "white";
+            directBanBtn.textContent = "🚫 BAN";
+            directBanBtn.addEventListener("click", () => {
+              if (!confirm("プレイヤー「" + (player.name || "ゲスト") + "」を直接アクセス禁止（BAN）にしますか？")) return;
+              executeUserBan(null, player.user_id, player.name || "ゲスト", "運営による直接BAN");
+            });
+            li.appendChild(directBanBtn);
+          }
+
 rankingList.appendChild(li);
 });
 });
@@ -898,62 +1096,148 @@ newlyCompletedNames.push(q.title);
 saveTodayQuests(quests);
 return newlyCompletedNames;
 }
+// ★ 本日のリシャッフル回数を取得する関数（日付が変わると0に戻る）
+function getTodayReshuffleCount() {
+  const today = getTodayString();
+  const savedDate = localStorage.getItem("quizQuestReshuffleDate");
+  if (savedDate !== today) {
+    return 0;
+  }
+  return Number(localStorage.getItem("quizQuestReshuffleCount")) || 0;
+}
+
+// ★ 次のリシャッフルに必要なポイント数を計算（最初は3P、以降+3Pずつ増加）
+function getNextReshuffleCost() {
+  const count = getTodayReshuffleCount();
+  return 3 + (count * 3); // 0回目→3P, 1回目→6P, 2回目→9P...
+}
+
+// ★ リシャッフルボタンの表示と有効/無効を更新する関数
+function updateReshuffleButtonState() {
+  if (!reshuffleQuestBtn) return;
+  const cost = getNextReshuffleCost();
+  const currentPoints = getPoints();
+
+  reshuffleQuestBtn.textContent = "🔄 クエストをリシャッフル（" + cost + " P）";
+  reshuffleQuestBtn.disabled = (currentPoints < cost);
+}
+
+// クエスト一覧画面を描画する関数
 function renderQuestModal() {
-const quests = getTodayQuests();
-questList.innerHTML = "";
-quests.forEach(q => {
-const card = document.createElement("div");
-card.className = "quest-card";
-if (q.completed && !q.claimed) card.classList.add("completed");
-const info = document.createElement("div");
-info.className = "quest-info";
-const title = document.createElement("div");
-title.className = "quest-title";
-title.textContent = q.title;
-const meta = document.createElement("div");
-meta.className = "quest-meta";
-const rewardSpan = document.createElement("span");
-rewardSpan.className = "quest-reward-tag";
-rewardSpan.textContent = "報酬：+" + q.reward + " P";
-const progSpan = document.createElement("span");
-progSpan.textContent = "進捗：" + q.progress + " / " + q.goal;
-meta.appendChild(rewardSpan);
-meta.appendChild(progSpan);
-info.appendChild(title);
-info.appendChild(meta);
-const btn = document.createElement("button");
-btn.className = "quest-claim-btn";
-if (q.claimed) {
-btn.textContent = "受取済み";
-btn.classList.add("claimed");
-btn.disabled = true;
-} else if (q.completed) {
-btn.textContent = "🎁 報酬をゲット";
-btn.addEventListener("click", () => claimQuestReward(q.id));
-} else {
-btn.textContent = "未達成";
-btn.classList.add("uncompleted");
-btn.disabled = true;
+  const quests = getTodayQuests();
+  questList.innerHTML = "";
+
+  quests.forEach(q => {
+    const card = document.createElement("div");
+    card.className = "quest-card";
+    if (q.completed && !q.claimed) card.classList.add("completed");
+
+    const info = document.createElement("div");
+    info.className = "quest-info";
+
+    const title = document.createElement("div");
+    title.className = "quest-title";
+    title.textContent = q.title;
+
+    const meta = document.createElement("div");
+    meta.className = "quest-meta";
+
+    const rewardSpan = document.createElement("span");
+    rewardSpan.className = "quest-reward-tag";
+    rewardSpan.textContent = "報酬：+" + q.reward + " P";
+
+    const progSpan = document.createElement("span");
+    progSpan.textContent = "進捗：" + q.progress + " / " + q.goal;
+
+    meta.appendChild(rewardSpan);
+    meta.appendChild(progSpan);
+    info.appendChild(title);
+    info.appendChild(meta);
+
+    const btn = document.createElement("button");
+    btn.className = "quest-claim-btn";
+
+    if (q.claimed) {
+      btn.textContent = "受取済み";
+      btn.classList.add("claimed");
+      btn.disabled = true;
+    } else if (q.completed) {
+      btn.textContent = "🎁 報酬をゲット";
+      btn.addEventListener("click", () => claimQuestReward(q.id));
+    } else {
+      btn.textContent = "未達成";
+      btn.classList.add("uncompleted");
+      btn.disabled = true;
+    }
+
+    card.appendChild(info);
+    card.appendChild(btn);
+    questList.appendChild(card);
+  });
+
+  // ★ リシャッフルボタンの必要ポイント表示も更新する
+  updateReshuffleButtonState();
 }
-card.appendChild(info);
-card.appendChild(btn);
-questList.appendChild(card);
-});
-}
+
 function claimQuestReward(questId) {
-const quests = getTodayQuests();
-const target = quests.find(q => q.id === questId);
-if (!target || !target.completed || target.claimed) return;
-target.claimed = true;
-saveTodayQuests(quests);
-addPoints(target.reward);
-playCorrectSound();
-renderQuestModal();
-alert("🎉 クエスト報酬 +" + target.reward + " P をゲットしました！");
+  const quests = getTodayQuests();
+  const target = quests.find(q => q.id === questId);
+  if (!target || !target.completed || target.claimed) return;
+
+  target.claimed = true;
+  saveTodayQuests(quests);
+  addPoints(target.reward);
+  playCorrectSound();
+  renderQuestModal();
+  alert("🎉 クエスト報酬 +" + target.reward + " P をゲットしました！");
 }
+
+// ★ リシャッフルボタンを押したときの処理
+if (reshuffleQuestBtn) {
+  reshuffleQuestBtn.addEventListener("click", () => {
+    const cost = getNextReshuffleCost();
+    const currentPoints = getPoints();
+
+    if (currentPoints < cost) {
+      alert("ポイントが足りません！（必要ポイント：" + cost + " P）");
+      return;
+    }
+
+    // 未受取の報酬がある場合は確認を出す
+    const currentQuests = getTodayQuests();
+    const hasUnclaimed = currentQuests.some(q => q.completed && !q.claimed);
+    const confirmMsg = hasUnclaimed
+      ? "⚠️ まだ受け取っていないクエスト報酬があります！\n" + cost + " P を使って本当に新しいクエストに入れ替えますか？"
+      : cost + " P を使って新しいクエスト3つにリシャッフルしますか？\n（※リシャッフル後は次回 " + (cost + 3) + " P になります）";
+
+    if (!confirm(confirmMsg)) return;
+
+    // 1. 所持ポイントを減らし、使用済みポイントに加算（ランク経験値にもなる）
+    const prevUsed = getUsedPoints();
+    savePointsSecurely(currentPoints - cost, prevUsed + cost, false);
+
+    // 2. 本日のリシャッフル回数を +1 記録
+    const today = getTodayString();
+    const nextCount = getTodayReshuffleCount() + 1;
+    localStorage.setItem("quizQuestReshuffleDate", today);
+    localStorage.setItem("quizQuestReshuffleCount", nextCount);
+
+    // 3. 新しいクエスト3つを生成して保存
+    const newQuests = generateDailyQuests();
+    saveTodayQuests(newQuests);
+
+    updatePointsDisplay();
+    syncScoreToCloud();
+    playCorrectSound();
+    renderQuestModal();
+
+    alert("🔄 クエストを新しく入れ替えました！（次回のリシャッフル：" + getNextReshuffleCost() + " P）");
+  });
+}
+
 questBtn.addEventListener("click", () => {
-renderQuestModal();
-questModal.classList.remove("hidden");
+  renderQuestModal();
+  questModal.classList.remove("hidden");
 });
 closeQuestBtn.addEventListener("click", () => questModal.classList.add("hidden"));
 // ==========================================
@@ -1263,6 +1547,8 @@ localStorage.removeItem("quizDailyQuestList");
 localStorage.removeItem("quizLastSeenVersion");
 localStorage.removeItem("quizLastLoginClaimDate");
 localStorage.removeItem("quizLoginStreak");
+localStorage.removeItem("quizQuestReshuffleDate");
+localStorage.removeItem("quizQuestReshuffleCount");
 initialNameInput.value = "";
 applySkin("default");
 updatePointsDisplay();
@@ -1366,18 +1652,7 @@ alert("通報を開発者に送信しました。ご協力ありがとうござ�
 });
 });
 }
-if (adminMenuBtn) {
-adminMenuBtn.addEventListener("click", () => {
-if (moreMenuModal) moreMenuModal.classList.add("hidden");
-const pass = prompt("開発者パスワードを入力してください：");
-if (pass !== ADMIN_SECRET_PASS) {
-if (pass !== null) alert("パスワードが違います。");
-return;
-}
-adminModal.classList.remove("hidden");
-loadReportsForAdmin();
-});
-}
+
 if (closeAdminBtn) {
 closeAdminBtn.addEventListener("click", () => adminModal.classList.add("hidden"));
 }
@@ -1435,25 +1710,40 @@ alert("「" + targetName + "」のポイントを 0 P にリセットしまし�
 loadReportsForAdmin();
 });
 }
+// ★ 開発者からのリモートリセット命令を1回だけ確実に実行する関数
 function checkRemoteResetOrder() {
-const uid = getUserId();
-if (!uid) return;
-supabaseClient
-.from("ranking")
-.select("*")
-.eq("user_id", uid)
-.maybeSingle()
-.then(({ data }) => {
-if (data && data.force_reset === true) {
-savePointsSecurely(0, 0, true);
-localStorage.removeItem("quizOwnedSkins");
-localStorage.removeItem("quizEquippedSkin");
-applySkin("default");
-updatePointsDisplay();
-supabaseClient.from("ranking").update({ points: 0, force_reset: false }).eq("user_id", uid);
-alert("⚠️ チート行為の通報が確認されたため、開発者によってポイントが 0 P にリセットされました。");
-}
-});
+  const uid = getUserId();
+  if (!uid) return;
+
+  supabaseClient
+    .from("ranking")
+    .select("force_reset")
+    .eq("user_id", uid)
+    .maybeSingle()
+    .then(async ({ data }) => {
+      if (data && data.force_reset === true) {
+        // 1. 先に Supabase 側のリセット命令フラグ（force_reset）を確実に false に消す！
+        await supabaseClient
+          .from("ranking")
+          .update({ points: 0, force_reset: false })
+          .eq("user_id", uid);
+
+        // 2. ローカルのデータと「署名」を 0 P の正規状態として上書き保存する
+        isCheatDetected = false;
+        savePointsSecurely(0, 0, true);
+        localStorage.removeItem("quizOwnedSkins");
+        localStorage.removeItem("quizEquippedSkin");
+        applySkin("default");
+        updatePointsDisplay();
+
+        // 3. もし強制リセットモーダルが開いていたら閉じる
+        if (cheatResetModal) {
+          cheatResetModal.classList.add("hidden");
+        }
+
+        alert("⚠️ 運営によってポイントが 0 P にリセットされました。");
+      }
+    });
 }
 // ==========================================
 // フレンド申請＆フレンドリスト管理（Supabase版）
@@ -1739,3 +2029,104 @@ loadMyFriends(false);
 loadIncomingFriendRequests(false);
 checkAppUpdateNotification();
 checkDailyLoginBonus();
+
+// ★ サイト観覧を完全にロックする関数（検証ツールで消せないようbody丸ごと書き換える）
+function lockSiteForever(reason) {
+  localStorage.setItem("quizUserBannedFlag", "true");
+  localStorage.setItem("quizUserBanReason", reason || "繰り返しの違反行為が確認されたため");
+
+  document.body.innerHTML =
+    "<div style='min-height:100vh; width:100%; background:#111; color:#fff; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:20px; box-sizing:border-box;'>" +
+      "<div style='max-width:420px; border:3px solid #dc3545; border-radius:12px; padding:25px; background:#1e1e1e;'>" +
+        "<h1 style='color:#dc3545; margin-top:0;'>🚫 アクセス禁止</h1>" +
+        "<p style='font-size:15px; line-height:1.6;'>あなたは利用規約違反（チート・不正行為の繰り返し）により、このサイトの閲覧およびプレイが禁止されました。</p>" +
+        "<p style='font-size:13px; color:#ffc107; background:#2c2c2c; padding:10px; border-radius:6px;'>理由：" + (reason || "不正行為の繰り返し") + "</p>" +
+        "<p style='font-size:12px; color:#999; margin-bottom:0;'>※この画面はブラウザの操作では解除できません。</p>" +
+      "</div>" +
+    "</div>";
+}
+
+// ★ 起動時・操作時にBAN状態と違反回数をチェックする関数
+function checkUserBanStatus() {
+  const uid = getUserId();
+
+  // 1. すでに端末にBANフラグがある場合は即座に画面を破壊
+  if (localStorage.getItem("quizUserBannedFlag") === "true") {
+    lockSiteForever(localStorage.getItem("quizUserBanReason"));
+    return true;
+  }
+
+  // 2. クラウド（banned_users）に登録されていないか確認
+  supabaseClient
+    .from("banned_users")
+    .select("*")
+    .eq("user_id", uid)
+    .maybeSingle()
+    .then(({ data }) => {
+      if (data) {
+        lockSiteForever(data.reason);
+      } else {
+        // BAN解除されていた場合はローカルフラグも消す
+        localStorage.removeItem("quizUserBannedFlag");
+        localStorage.removeItem("quizUserBanReason");
+      }
+    });
+
+  return false;
+}
+
+// ==========================================
+// ★ 運営管理ログイン＆パネル制御（専用モーダル版）
+// ==========================================
+const adminLoginModal = document.getElementById("admin-login-modal");
+const adminIdInput = document.getElementById("admin-id-input");
+const adminPassInput = document.getElementById("admin-pass-input");
+const adminLoginError = document.getElementById("admin-login-error");
+const confirmAdminLoginBtn = document.getElementById("confirm-admin-login-btn");
+const closeAdminLoginBtn = document.getElementById("close-admin-login-btn");
+
+// 「🛡️ 開発者管理」ボタンを押したらログイン画面を開く
+document.addEventListener("click", (e) => {
+  if (e.target && e.target.id === "admin-menu-btn") {
+    if (moreMenuModal) moreMenuModal.classList.add("hidden");
+    adminIdInput.value = "";
+    adminPassInput.value = "";
+    adminLoginError.textContent = "";
+    adminLoginModal.classList.remove("hidden");
+  }
+});
+
+if (closeAdminLoginBtn) {
+  closeAdminLoginBtn.addEventListener("click", () => {
+    adminLoginModal.classList.add("hidden");
+  });
+}
+
+if (confirmAdminLoginBtn) {
+  confirmAdminLoginBtn.addEventListener("click", () => {
+    const cleanId = adminIdInput.value.trim();
+    const cleanPass = adminPassInput.value.trim();
+
+    const matchedAdmin = ADMIN_ACCOUNTS.find(
+      acc => acc.id === cleanId && acc.pass === cleanPass
+    );
+
+    if (!matchedAdmin) {
+      adminLoginError.textContent = "❌ IDまたはパスワードが違います。";
+      return;
+    }
+
+    currentAdminLabel = matchedAdmin.label;
+    const adminLoggedInAs = document.getElementById("admin-logged-in-as");
+    if (adminLoggedInAs) {
+      adminLoggedInAs.textContent = "ログイン中：" + currentAdminLabel;
+    }
+
+    adminLoginModal.classList.add("hidden");
+    adminModal.classList.remove("hidden");
+    loadReportsForAdmin();
+    if (typeof loadBannedUsersForAdmin === "function") {
+      loadBannedUsersForAdmin();
+    }
+  });
+}

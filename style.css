@@ -867,3 +867,20 @@ body {
   font-weight: bold;
   color: #d97706;
 }
+
+/* --- クエストリシャッフルボタンのデザイン --- */
+.reshuffle-btn {
+  background-color: #fd7e14;
+  color: white;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.reshuffle-btn:hover:not(:disabled) {
+  background-color: #e36a09;
+}
+
+.reshuffle-btn:disabled {
+  background-color: #adb5bd;
+  cursor: not-allowed;
+}
