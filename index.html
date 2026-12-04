@@ -364,28 +364,41 @@
     </div>
   </div>
 
-  <!-- ★ 開発者・運営専用：通報一覧＆BAN管理モーダル -->
+ <!-- ★ 開発者・運営専用：通報一覧＆BAN管理＆セッションリセットモーダル -->
   <div id="admin-modal" class="modal-overlay hidden">
     <div class="modal-content ranking-modal-content">
       <h3>🛡️ 運営管理パネル</h3>
-      <p id="admin-logged-in-as" style="font-size: 12px; color: #0056b3; font-weight: bold; margin-bottom: 8px;"></p>
+      <p id="admin-logged-in-as" style="font-size: 12px; color: #0056b3; font-weight: bold; margin-bottom: 6px;"></p>
 
-      <div style="text-align: left; margin-bottom: 12px;">
+      <!-- ★ 全端末の管理者ログイン情報を強制リセットするボタン -->
+      <button id="force-logout-all-admins-btn" class="btn" style="background-color: #6f42c1; font-size: 12px; padding: 7px; margin-bottom: 10px;">
+        🔄 全アカウントの管理者ログイン状態をリセットする
+      </button>
+
+      <div style="text-align: left; margin-bottom: 10px;">
         <h4 style="font-size: 14px; color: #dc3545; margin: 0 0 6px;">🚨 未対応の通報リスト</h4>
-        <div id="admin-report-list" class="skin-grid" style="max-height: 180px;"></div>
+        <div id="admin-report-list" class="skin-grid" style="max-height: 150px;"></div>
       </div>
 
-      <hr style="border: none; border-top: 1px solid #dee2e6; margin: 10px 0;">
+      <hr style="border: none; border-top: 1px solid #dee2e6; margin: 8px 0;">
 
-      <div style="text-align: left;">
+      <div style="text-align: left; margin-bottom: 10px;">
         <h4 style="font-size: 14px; color: #343a40; margin: 0 0 6px;">🚫 アクセス禁止（BAN）中のユーザー</h4>
-        <div id="admin-banned-list" class="skin-grid" style="max-height: 140px;"></div>
+        <div id="admin-banned-list" class="skin-grid" style="max-height: 120px;"></div>
       </div>
 
-      <button id="close-admin-btn" class="btn back-btn" style="margin-top: 15px;">閉じる</button>
+      <hr style="border: none; border-top: 1px solid #dee2e6; margin: 8px 0;">
+
+      <!-- ★ 管理者ログイン履歴（誰がログインしたかチェック用） -->
+      <div style="text-align: left;">
+        <h4 style="font-size: 14px; color: #0056b3; margin: 0 0 6px;">📋 管理者ログイン履歴（チェック用）</h4>
+        <div id="admin-login-history-list" class="skin-grid" style="max-height: 120px;"></div>
+      </div>
+
+      <button id="close-admin-btn" class="btn back-btn" style="margin-top: 12px;">閉じる</button>
     </div>
   </div>
-
+  
   <!-- ★ フレンドリスト＆届いた申請モーダル -->
   <div id="friends-modal" class="modal-overlay hidden">
     <div class="modal-content ranking-modal-content">

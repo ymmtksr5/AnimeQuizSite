@@ -18,11 +18,11 @@ const SAFE_ALLOWANCE_LIMIT = 1000;      // 1,000P以下は誤作動防止で自�
 const SECRET_RESTORE_CODE = "RESTORE-7749"; // 誤作動時の復元コード
 // ★ 運営管理者リスト（ここに追加したメンバーだけが管理画面に入れます）
 const ADMIN_ACCOUNTS = [
-  { id: "owner",  pass: "ADMIN-2026", label: "開発者（オーナー）" },
-  { id: "sub1",   pass: "ADMIN-2026", label: "運営スタッフ1" },
-  { id: "sub2",   pass: "ADMIN-2026", label: "運営スタッフ2" }
+  { id: "owner",  pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "開発者（オーナー）" },
+  { id: "sub1",   pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "運営スタッフ1" },
+  { id: "sub2",   pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "運営スタッフ2" }
 ];
-let currentAdminLabel = "ADMIN-2026";
+let currentAdminLabel = "ADMIN-2026-ONLY-DEVS-c00l-lolXD";
 let isCheatDetected = false;
 
 // ★ 連続ログインボーナス報酬（1日目〜7日目以降）
@@ -2076,7 +2076,7 @@ function checkUserBanStatus() {
 }
 
 // ==========================================
-// ★ 運営管理ログイン＆パネル制御（専用モーダル版）
+// ★ 運営管理ログイン＆全端末ログイン状態リセットシステム
 // ==========================================
 const adminLoginModal = document.getElementById("admin-login-modal");
 const adminIdInput = document.getElementById("admin-id-input");
@@ -2085,7 +2085,35 @@ const adminLoginError = document.getElementById("admin-login-error");
 const confirmAdminLoginBtn = document.getElementById("confirm-admin-login-btn");
 const closeAdminLoginBtn = document.getElementById("close-admin-login-btn");
 
-// 「🛡️ 開発者管理」ボタンを押したらログイン画面を開く
+const forceLogoutAllAdminsBtn = document.getElementById("force-logout-all-admins-btn");
+const adminLoginHistoryList = document.getElementById("admin-login-history-list");
+
+let activeAdminSessionVersion = null;
+
+// ★ 起動時や操作時に「管理者ログイン状態が有効か」を全アカウントでチェックする関数
+async function checkAndResetStaleAdminLogin() {
+  // ブラウザに残っている古い管理者ログイン情報があれば一旦クリア（安全のため毎起動リセット）
+  localStorage.removeItem("quizAdminSession");
+  sessionStorage.removeItem("quizAdminSession");
+
+  if (!currentAdminLabel || activeAdminSessionVersion === null) return;
+
+  const { data } = await supabaseClient
+    .from("admin_control")
+    .select("session_version")
+    .eq("id", 1)
+    .maybeSingle();
+
+  // サーバー側のバージョンが更新されていたら、この端末のログイン情報だけを即座にリセット！
+  if (data && data.session_version !== activeAdminSessionVersion) {
+    currentAdminLabel = "";
+    activeAdminSessionVersion = null;
+    if (adminModal) adminModal.classList.add("hidden");
+    alert("🔒 オーナーによって全アカウントの管理者ログイン状態がリセットされました。再度ログインしてください。");
+  }
+}
+
+// 「🛡️ 開発者管理」ボタンを押したとき
 document.addEventListener("click", (e) => {
   if (e.target && e.target.id === "admin-menu-btn") {
     if (moreMenuModal) moreMenuModal.classList.add("hidden");
@@ -2102,8 +2130,9 @@ if (closeAdminLoginBtn) {
   });
 }
 
+// ログイン実行時：現在のセッション番号を取得し、ログイン履歴をサーバーに記録する
 if (confirmAdminLoginBtn) {
-  confirmAdminLoginBtn.addEventListener("click", () => {
+  confirmAdminLoginBtn.addEventListener("click", async () => {
     const cleanId = adminIdInput.value.trim();
     const cleanPass = adminPassInput.value.trim();
 
@@ -2116,7 +2145,30 @@ if (confirmAdminLoginBtn) {
       return;
     }
 
+    confirmAdminLoginBtn.disabled = true;
+    confirmAdminLoginBtn.textContent = "認証中...";
+
+    // 1. 現在の有効なセッション番号を取得
+    const { data: ctrlData } = await supabaseClient
+      .from("admin_control")
+      .select("session_version")
+      .eq("id", 1)
+      .maybeSingle();
+
+    activeAdminSessionVersion = ctrlData ? ctrlData.session_version : 1;
     currentAdminLabel = matchedAdmin.label;
+
+    // 2. 「誰が・どのアカウントでログインしたか」を履歴テーブルに記録
+    await supabaseClient.from("admin_login_logs").insert({
+      admin_id: matchedAdmin.id,
+      admin_label: matchedAdmin.label,
+      user_id: getUserId(),
+      player_name: getPlayerName() || "未登録"
+    });
+
+    confirmAdminLoginBtn.disabled = false;
+    confirmAdminLoginBtn.textContent = "ログインする";
+
     const adminLoggedInAs = document.getElementById("admin-logged-in-as");
     if (adminLoggedInAs) {
       adminLoggedInAs.textContent = "ログイン中：" + currentAdminLabel;
@@ -2125,8 +2177,73 @@ if (confirmAdminLoginBtn) {
     adminLoginModal.classList.add("hidden");
     adminModal.classList.remove("hidden");
     loadReportsForAdmin();
-    if (typeof loadBannedUsersForAdmin === "function") {
-      loadBannedUsersForAdmin();
-    }
+    loadBannedUsersForAdmin();
+    loadAdminLoginHistory();
   });
 }
+
+// ★ 「全アカウントの管理者ログイン状態をリセットする」ボタン（全員を強制ログアウト）
+if (forceLogoutAllAdminsBtn) {
+  forceLogoutAllAdminsBtn.addEventListener("click", async () => {
+    if (!confirm("現在ログインしているすべての端末・アカウントの「管理者ログイン状態」だけをリセット（強制ログアウト）しますか？\n（※プレイヤーのポイントやデータは消えません）")) return;
+
+    const { data: ctrlData } = await supabaseClient
+      .from("admin_control")
+      .select("session_version")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const nextVersion = (ctrlData ? ctrlData.session_version : 1) + 1;
+
+    await supabaseClient
+      .from("admin_control")
+      .upsert({ id: 1, session_version: nextVersion, updated_at: new Date().toISOString() });
+
+    // ログイン履歴もリセットしてクリアにする
+    await supabaseClient.from("admin_login_logs").delete().neq("id", 0);
+
+    // 自分自身のログイン情報もリセットする
+    currentAdminLabel = "";
+    activeAdminSessionVersion = null;
+    adminModal.classList.add("hidden");
+    alert("✅ 全アカウントの管理者ログイン情報と履歴をリセットしました！");
+  });
+}
+
+// ★ 管理者ログイン履歴を読み込んで表示する関数
+function loadAdminLoginHistory() {
+  if (!adminLoginHistoryList) return;
+  adminLoginHistoryList.innerHTML = "<p style='text-align:center;'>読み込み中...</p>";
+
+  supabaseClient
+    .from("admin_login_logs")
+    .select("*")
+    .order("logged_in_at", { ascending: false })
+    .limit(20)
+    .then(({ data }) => {
+      adminLoginHistoryList.innerHTML = "";
+      if (!data || data.length === 0) {
+        adminLoginHistoryList.innerHTML = "<p style='text-align:center; color:#666; font-size:12px;'>ログイン履歴はありません。</p>";
+        return;
+      }
+
+      data.forEach(log => {
+        const card = document.createElement("div");
+        card.className = "friend-card";
+        card.style.fontSize = "12px";
+        const timeStr = new Date(log.logged_in_at).toLocaleString("ja-JP");
+        card.innerHTML =
+          "<div><strong>" + (log.admin_label || log.admin_id) + "</strong>（プレイヤー名：" + (log.player_name || "不明") + "）<br>" +
+          "<span style='color:#666; font-size:11px;'>" + timeStr + "</span></div>";
+        adminLoginHistoryList.appendChild(card);
+      });
+    });
+}
+
+// ランキング開いたときやBAN実行前にも「ログイン状態がリセットされていないか」自動チェック
+rankingBtn.addEventListener("click", () => {
+  checkAndResetStaleAdminLogin();
+});
+
+// 起動時に過去のログイン状態を必ずリセット
+checkAndResetStaleAdminLogin();
