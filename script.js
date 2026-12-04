@@ -2247,3 +2247,93 @@ rankingBtn.addEventListener("click", () => {
 
 // 起動時に過去のログイン状態を必ずリセット
 checkAndResetStaleAdminLogin();
+
+// ==========================================
+// ★ アクセス禁止（BAN）実行＆リアルタイム監視システム
+// ==========================================
+
+// 画面全体（body）を完全に破壊してアクセス禁止画面にする関数
+function lockSiteForever(reason) {
+  localStorage.setItem("quizUserBannedFlag", "true");
+  localStorage.setItem("quizUserBanReason", reason || "利用規約違反が確認されたため");
+
+  document.body.innerHTML =
+    "<div style='min-height:100vh; width:100%; background:#111; color:#fff; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:20px; box-sizing:border-box; font-family:sans-serif;'>" +
+      "<div style='max-width:420px; border:3px solid #dc3545; border-radius:12px; padding:25px; background:#1e1e1e;'>" +
+        "<h1 style='color:#dc3545; margin-top:0;'>🚫 アクセス禁止</h1>" +
+        "<p style='font-size:15px; line-height:1.6;'>あなたは利用規約違反により、このサイトの閲覧およびプレイが禁止されました。</p>" +
+        "<p style='font-size:13px; color:#ffc107; background:#2c2c2c; padding:10px; border-radius:6px;'>理由：" + (reason || "不正行為") + "</p>" +
+        "<p style='font-size:12px; color:#999; margin-bottom:0;'>※この画面はブラウザの操作では解除できません。</p>" +
+      "</div>" +
+    "</div>";
+}
+
+// 自分がアクセス禁止（BAN）されているかチェックする関数
+function checkUserBanStatus() {
+  const uid = getUserId();
+
+  // 1. 端末にすでにBANフラグがある場合（最速で画面を破壊）
+  if (localStorage.getItem("quizUserBannedFlag") === "true") {
+    lockSiteForever(localStorage.getItem("quizUserBanReason"));
+    return true;
+  }
+
+  // 2. Supabase の banned_users テーブルに登録されているか確認
+  supabaseClient
+    .from("banned_users")
+    .select("*")
+    .eq("user_id", uid)
+    .maybeSingle()
+    .then(({ data, error }) => {
+      if (error) {
+        console.error("BANチェックエラー:", error);
+        return;
+      }
+      if (data) {
+        lockSiteForever(data.reason);
+      }
+    });
+
+  return false;
+}
+
+// 対象ユーザーをアクセス禁止（BAN）にする関数（エラー表示付き）
+function executeUserBan(reportId, targetUid, targetName, reason) {
+  const tasks = [
+    supabaseClient.from("banned_users").upsert({
+      user_id: targetUid,
+      player_name: targetName,
+      reason: reason || "繰り返しの違反行為",
+      banned_by: currentAdminLabel || "運営"
+    }),
+    supabaseClient.from("ranking").update({ points: 0, is_banned: true }).eq("user_id", targetUid)
+  ];
+
+  if (reportId) {
+    tasks.push(supabaseClient.from("reports").update({ status: "banned" }).eq("id", reportId));
+  }
+
+  Promise.all(tasks)
+    .then(results => {
+      // エラーが起きていないか確認
+      const firstError = results.find(r => r && r.error);
+      if (firstError) {
+        console.error("BAN保存エラー:", firstError.error);
+        alert("❌ アクセス禁止の登録に失敗しました：" + firstError.error.message);
+        return;
+      }
+
+      alert("🚫 「" + targetName + "」をアクセス禁止（BAN）にしました！");
+      if (typeof loadReportsForAdmin === "function") loadReportsForAdmin();
+      if (typeof loadBannedUsersForAdmin === "function") loadBannedUsersForAdmin();
+
+      // ★ もしテストで自分自身をBANした場合は、その場で即座に自分の画面も真っ暗にする
+      if (targetUid === getUserId()) {
+        lockSiteForever(reason || "運営によるアクセス禁止");
+      }
+    });
+}
+
+// ページを開いた瞬間にチェック ＋ 10秒ごとに自動監視（開いたままの人にも即反映）
+checkUserBanStatus();
+setInterval(checkUserBanStatus, 10000);
