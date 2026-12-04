@@ -2130,44 +2130,43 @@ if (closeAdminLoginBtn) {
   });
 }
 
-// ログイン実行時：現在のセッション番号を取得し、ログイン履歴をサーバーに記録する
 if (confirmAdminLoginBtn) {
   confirmAdminLoginBtn.addEventListener("click", async () => {
     const cleanId = adminIdInput.value.trim();
     const cleanPass = adminPassInput.value.trim();
 
-    const matchedAdmin = ADMIN_ACCOUNTS.find(
-      acc => acc.id === cleanId && acc.pass === cleanPass
-    );
-
-    if (!matchedAdmin) {
-      adminLoginError.textContent = "❌ IDまたはパスワードが違います。";
+    if (!cleanId || !cleanPass) {
+      adminLoginError.textContent = "IDとパスワードを入力してください。";
       return;
     }
 
     confirmAdminLoginBtn.disabled = true;
-    confirmAdminLoginBtn.textContent = "認証中...";
+    confirmAdminLoginBtn.textContent = "サーバー認証中...";
 
-    // 1. 現在の有効なセッション番号を取得
-    const { data: ctrlData } = await supabaseClient
-      .from("admin_control")
-      .select("session_version")
-      .eq("id", 1)
-      .maybeSingle();
-
-    activeAdminSessionVersion = ctrlData ? ctrlData.session_version : 1;
-    currentAdminLabel = matchedAdmin.label;
-
-    // 2. 「誰が・どのアカウントでログインしたか」を履歴テーブルに記録
-    await supabaseClient.from("admin_login_logs").insert({
-      admin_id: matchedAdmin.id,
-      admin_label: matchedAdmin.label,
-      user_id: getUserId(),
-      player_name: getPlayerName() || "未登録"
+    // ★ パスワード判定を Supabase サーバー側（RPC）に任せる！
+    const { data, error } = await supabaseClient.rpc("verify_admin_login", {
+      input_id: cleanId,
+      input_pass: cleanPass
     });
 
     confirmAdminLoginBtn.disabled = false;
     confirmAdminLoginBtn.textContent = "ログインする";
+
+    if (error || !data || !data.success) {
+      adminLoginError.textContent = "❌ IDまたはパスワードが違います。";
+      return;
+    }
+
+    // 認証成功！
+    activeAdminSessionVersion = data.session_version;
+    currentAdminLabel = data.label;
+
+    await supabaseClient.from("admin_login_logs").insert({
+      admin_id: cleanId,
+      admin_label: data.label,
+      user_id: getUserId(),
+      player_name: getPlayerName() || "未登録"
+    });
 
     const adminLoggedInAs = document.getElementById("admin-logged-in-as");
     if (adminLoggedInAs) {
@@ -2268,17 +2267,11 @@ function lockSiteForever(reason) {
     "</div>";
 }
 
-// 自分がアクセス禁止（BAN）されているかチェックする関数
+// 自分がアクセス禁止（BAN）されているかサーバー（Supabase）を優先してチェックする関数
 function checkUserBanStatus() {
   const uid = getUserId();
 
-  // 1. 端末にすでにBANフラグがある場合（最速で画面を破壊）
-  if (localStorage.getItem("quizUserBannedFlag") === "true") {
-    lockSiteForever(localStorage.getItem("quizUserBanReason"));
-    return true;
-  }
-
-  // 2. Supabase の banned_users テーブルに登録されているか確認
+  // Supabase の banned_users テーブルに登録されているか直接確認する
   supabaseClient
     .from("banned_users")
     .select("*")
@@ -2286,15 +2279,30 @@ function checkUserBanStatus() {
     .maybeSingle()
     .then(({ data, error }) => {
       if (error) {
-        console.error("BANチェックエラー:", error);
+        // 通信エラー時のみローカルのフラグを保険として使う
+        if (localStorage.getItem("quizUserBannedFlag") === "true") {
+          lockSiteForever(localStorage.getItem("quizUserBanReason"));
+        }
         return;
       }
+
       if (data) {
+        // サーバーに登録されている ＝ 現在BAN中なので画面をロック
         lockSiteForever(data.reason);
+      } else {
+        // ★ サーバーから消えている ＝ BAN解除済み！
+        const wasBanned = (localStorage.getItem("quizUserBannedFlag") === "true");
+        localStorage.removeItem("quizUserBannedFlag");
+        localStorage.removeItem("quizUserBanReason");
+        localStorage.removeItem("quizCheatStrikes");
+
+        // さっきまで真っ暗なBAN画面が出ていた場合は、自動でページを再読み込みしてゲームを復活させる！
+        if (wasBanned) {
+          alert("✅ 運営によってアクセス禁止（BAN）が解除されました！");
+          location.reload();
+        }
       }
     });
-
-  return false;
 }
 
 // 対象ユーザーをアクセス禁止（BAN）にする関数（エラー表示付き）
