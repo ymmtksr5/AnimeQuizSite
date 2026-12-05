@@ -1329,6 +1329,14 @@ showQuestion();
 });
 function showQuestion() {
 feedback.textContent = "";
+if (battleScoreboard) {
+  if (isBattleMode) {
+    battleScoreboard.classList.remove("hidden");
+    updateBattleScoreboardUI();
+  } else {
+    battleScoreboard.classList.add("hidden");
+  }
+}
 nextBtn.classList.add("hidden");
 const currentQuiz = selectedQuestions[currentQuestionIndex];
 if (!currentQuiz) return;
@@ -1402,6 +1410,8 @@ feedback.style.color = "green";
 btn.style.backgroundColor = "#28a745";
 btn.style.color = "white";
 score++;
+if (isBattleMode) syncMyBattleProgress(false); // ★ 対戦中ならスコアをリアルタイム送信
+
 } else {
 playWrongSound();
 feedback.textContent = "❌ 不正解…";
@@ -1434,6 +1444,14 @@ function showResult() {
 clearInterval(timerInterval);
 showOnlyScreen(resultScreen);
 scoreText.textContent = selectedQuestions.length + "問中、" + score + "問正解でした！";
+if (isBattleMode) {
+  syncMyBattleProgress(true);
+  pointRewardText.style.whiteSpace = "pre-line";
+  pointRewardText.textContent = "⏳ 相手の終了を待っています...（完了すると勝敗が出ます！）";
+  restartBtn.textContent = "スタート画面に戻る";
+  waitForBattleFinalResult();
+  return;
+}
 const isPerfect = (score === selectedQuestions.length);
 const completedQuests = checkAndUpdateQuests({
 isDaily: isDailyMode,
@@ -2345,3 +2363,372 @@ function executeUserBan(reportId, targetUid, targetName, reason) {
 // ページを開いた瞬間にチェック ＋ 10秒ごとに自動監視（開いたままの人にも即反映）
 checkUserBanStatus();
 setInterval(checkUserBanStatus, 10000);
+
+// ==========================================
+// ★ 友達と勝負する！（4桁パスワード対戦システム）
+// ==========================================
+let isBattleMode = false;
+let currentBattleRoomCode = "";
+let battleRole = ""; // "host" または "guest"
+let battleOpponentName = "相手";
+let battleOpponentScore = 0;
+let battlePollInterval = null;
+
+const battleMenuBtn = document.getElementById("battle-menu-btn");
+const battleModal = document.getElementById("battle-modal");
+const battleStepSelect = document.getElementById("battle-step-select");
+const battleStepCreate = document.getElementById("battle-step-create");
+const battleStepJoin = document.getElementById("battle-step-join");
+const battleStepLobby = document.getElementById("battle-step-lobby");
+
+const openCreateRoomBtn = document.getElementById("open-create-room-btn");
+const openJoinRoomBtn = document.getElementById("open-join-room-btn");
+const closeBattleModalBtn = document.getElementById("close-battle-modal-btn");
+
+const battleGenreSelect = document.getElementById("battle-genre-select");
+const battleDiffSelect = document.getElementById("battle-diff-select");
+const confirmCreateRoomBtn = document.getElementById("confirm-create-room-btn");
+const backBattleFromCreate = document.getElementById("back-battle-from-create");
+
+const joinRoomCodeInput = document.getElementById("join-room-code-input");
+const joinRoomError = document.getElementById("join-room-error");
+const confirmJoinRoomBtn = document.getElementById("confirm-join-room-btn");
+const backBattleFromJoin = document.getElementById("back-battle-from-join");
+
+const lobbyRoomCode = document.getElementById("lobby-room-code");
+const lobbyRoomRule = document.getElementById("lobby-room-rule");
+const lobbyHostName = document.getElementById("lobby-host-name");
+const lobbyGuestName = document.getElementById("lobby-guest-name");
+const hostStartBattleBtn = document.getElementById("host-start-battle-btn");
+const guestWaitMsg = document.getElementById("guest-wait-msg");
+const leaveBattleLobbyBtn = document.getElementById("leave-battle-lobby-btn");
+
+const battleScoreboard = document.getElementById("battle-scoreboard");
+const battleMyStatus = document.getElementById("battle-my-status");
+const battleOppStatus = document.getElementById("battle-opp-status");
+
+function showBattleStep(stepEl) {
+  battleStepSelect.classList.add("hidden");
+  battleStepCreate.classList.add("hidden");
+  battleStepJoin.classList.add("hidden");
+  battleStepLobby.classList.add("hidden");
+  stepEl.classList.remove("hidden");
+}
+
+function stopBattlePolling() {
+  if (battlePollInterval) {
+    clearInterval(battlePollInterval);
+    battlePollInterval = null;
+  }
+}
+
+// ホームの「⚔️ 友達と勝負する！」を押したとき
+if (battleMenuBtn) {
+  battleMenuBtn.addEventListener("click", () => {
+    stopBattlePolling();
+    isBattleMode = false;
+    showBattleStep(battleStepSelect);
+    battleModal.classList.remove("hidden");
+  });
+}
+
+if (closeBattleModalBtn) {
+  closeBattleModalBtn.addEventListener("click", () => {
+    stopBattlePolling();
+    battleModal.classList.add("hidden");
+  });
+}
+
+// 「🏠 部屋を作る」を押したとき → ジャンル選択肢をセット
+if (openCreateRoomBtn) {
+  openCreateRoomBtn.addEventListener("click", () => {
+    battleGenreSelect.innerHTML = "";
+    Object.keys(quizDataByGenre).forEach(genre => {
+      const opt = document.createElement("option");
+      opt.value = genre;
+      opt.textContent = genre;
+      battleGenreSelect.appendChild(opt);
+    });
+    showBattleStep(battleStepCreate);
+  });
+}
+
+if (backBattleFromCreate) {
+  backBattleFromCreate.addEventListener("click", () => showBattleStep(battleStepSelect));
+}
+
+// 「🔑 クイズに参加する」を押したとき
+if (openJoinRoomBtn) {
+  openJoinRoomBtn.addEventListener("click", () => {
+    joinRoomCodeInput.value = "";
+    joinRoomError.textContent = "";
+    showBattleStep(battleStepJoin);
+  });
+}
+
+if (backBattleFromJoin) {
+  backBattleFromJoin.addEventListener("click", () => showBattleStep(battleStepSelect));
+}
+
+// ランダムな4桁の数字パスワード（1000〜9999）を作る関数
+function generate4DigitCode() {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+// ホストが部屋を作成する処理
+if (confirmCreateRoomBtn) {
+  confirmCreateRoomBtn.addEventListener("click", async () => {
+    const selectedGenre = battleGenreSelect.value;
+    const [timeStr, diffName] = battleDiffSelect.value.split("|");
+    const timeSec = Number(timeStr) || 10;
+
+    // 2人が同じ問題・同じ選択肢順で戦えるようここで10問確定させる
+    const roomQuestions = shuffleArray(quizDataByGenre[selectedGenre])
+      .slice(0, GENRE_QUIZ_COUNT)
+      .map(prepareShuffledQuestion);
+
+    const code = generate4DigitCode();
+    const myUid = getUserId();
+    const myName = getPlayerName() || "ホスト";
+
+    confirmCreateRoomBtn.disabled = true;
+    confirmCreateRoomBtn.textContent = "部屋を作成中...";
+
+    const { error } = await supabaseClient.from("battle_rooms").upsert({
+      room_code: code,
+      genre: selectedGenre,
+      difficulty: diffName,
+      time_limit: timeSec,
+      questions: roomQuestions,
+      status: "waiting",
+      host_uid: myUid,
+      host_name: myName,
+      host_score: 0,
+      host_finished: false,
+      guest_uid: null,
+      guest_name: null,
+      guest_score: 0,
+      guest_finished: false
+    });
+
+    confirmCreateRoomBtn.disabled = false;
+    confirmCreateRoomBtn.textContent = "パスワードを発行して部屋を作る";
+
+    if (error) {
+      alert("部屋の作成に失敗しました。SQL設定を確認してください。");
+      return;
+    }
+
+    battleRole = "host";
+    currentBattleRoomCode = code;
+    lobbyRoomCode.textContent = code;
+    lobbyRoomRule.textContent = "ジャンル：" + selectedGenre + "【" + diffName + "・" + timeSec + "秒】";
+    lobbyHostName.textContent = myName + "（あなた）";
+    lobbyGuestName.textContent = "相手の参加を待っています...";
+    hostStartBattleBtn.classList.add("hidden");
+    guestWaitMsg.classList.add("hidden");
+
+    showBattleStep(battleStepLobby);
+    startLobbyPolling();
+  });
+}
+
+// ゲストが4桁パスワードを入力して参加する処理
+if (confirmJoinRoomBtn) {
+  confirmJoinRoomBtn.addEventListener("click", async () => {
+    const code = joinRoomCodeInput.value.trim();
+    if (!/^\d{4}$/.test(code)) {
+      joinRoomError.textContent = "4桁の数字パスワードを入力してください。";
+      return;
+    }
+
+    confirmJoinRoomBtn.disabled = true;
+    confirmJoinRoomBtn.textContent = "部屋を検索中...";
+
+    const { data: room, error } = await supabaseClient
+      .from("battle_rooms")
+      .select("*")
+      .eq("room_code", code)
+      .maybeSingle();
+
+    confirmJoinRoomBtn.disabled = false;
+    confirmJoinRoomBtn.textContent = "この部屋に参加する";
+
+    if (error || !room) {
+      joinRoomError.textContent = "❌ そのパスワードの部屋が見つかりません。";
+      return;
+    }
+    if (room.status !== "waiting") {
+      joinRoomError.textContent = "❌ この部屋はすでに対戦が始まっているか終了しています。";
+      return;
+    }
+    if (room.guest_uid && room.guest_uid !== getUserId()) {
+      joinRoomError.textContent = "❌ この部屋はすでに満員です。";
+      return;
+    }
+
+    const myName = getPlayerName() || "ゲスト";
+    await supabaseClient
+      .from("battle_rooms")
+      .update({ guest_uid: getUserId(), guest_name: myName })
+      .eq("room_code", code);
+
+    battleRole = "guest";
+    currentBattleRoomCode = code;
+    battleOpponentName = room.host_name;
+
+    lobbyRoomCode.textContent = code;
+    lobbyRoomRule.textContent = "ジャンル：" + room.genre + "【" + room.difficulty + "・" + room.time_limit + "秒】";
+    lobbyHostName.textContent = room.host_name;
+    lobbyGuestName.textContent = myName + "（あなた）";
+    hostStartBattleBtn.classList.add("hidden");
+    guestWaitMsg.classList.remove("hidden");
+
+    showBattleStep(battleStepLobby);
+    startLobbyPolling();
+  });
+}
+
+// ロビーで相手の入室やホストの開始合図を1.5秒ごとに監視する
+function startLobbyPolling() {
+  stopBattlePolling();
+  battlePollInterval = setInterval(async () => {
+    const { data: room } = await supabaseClient
+      .from("battle_rooms")
+      .select("*")
+      .eq("room_code", currentBattleRoomCode)
+      .maybeSingle();
+
+    if (!room) {
+      stopBattlePolling();
+      battleModal.classList.add("hidden");
+      alert("部屋が解散されました。");
+      return;
+    }
+
+    if (battleRole === "host") {
+      if (room.guest_name) {
+        battleOpponentName = room.guest_name;
+        lobbyGuestName.textContent = room.guest_name + "（参加完了！）";
+        hostStartBattleBtn.classList.remove("hidden");
+      } else {
+        lobbyGuestName.textContent = "相手の参加を待っています...";
+        hostStartBattleBtn.classList.add("hidden");
+      }
+    } else if (battleRole === "guest") {
+      battleOpponentName = room.host_name;
+      // ホストが「対戦スタート！」を押したらゲストも即座にクイズ開始！
+      if (room.status === "playing") {
+        stopBattlePolling();
+        beginBattleQuiz(room);
+      }
+    }
+  }, 1500);
+}
+
+// ホストが「🚀 対戦スタート！」を押したとき
+if (hostStartBattleBtn) {
+  hostStartBattleBtn.addEventListener("click", async () => {
+    stopBattlePolling();
+    const { data: room } = await supabaseClient
+      .from("battle_rooms")
+      .update({ status: "playing" })
+      .eq("room_code", currentBattleRoomCode)
+      .select()
+      .single();
+
+    if (room) {
+      beginBattleQuiz(room);
+    }
+  });
+}
+
+// ロビーから退出するボタン
+if (leaveBattleLobbyBtn) {
+  leaveBattleLobbyBtn.addEventListener("click", async () => {
+    stopBattlePolling();
+    if (battleRole === "host" && currentBattleRoomCode) {
+      await supabaseClient.from("battle_rooms").delete().eq("room_code", currentBattleRoomCode);
+    }
+    battleModal.classList.add("hidden");
+  });
+}
+
+// 2人同時にバトルクイズを開始する関数
+function beginBattleQuiz(room) {
+  isBattleMode = true;
+  isDailyMode = false;
+  battleOpponentScore = 0;
+
+  currentTimeLimit = room.time_limit;
+  selectedQuestions = room.questions;
+  currentQuestionIndex = 0;
+  score = 0;
+
+  battleModal.classList.add("hidden");
+  showOnlyScreen(quizScreen);
+  genreLabel.textContent = "⚔️ 友達対戦：" + room.genre + "【" + room.difficulty + "・" + room.time_limit + "秒】";
+
+  // プレイ中も相手のスコアを2秒おきに取得してスコアバーを更新
+  stopBattlePolling();
+  battlePollInterval = setInterval(async () => {
+    const { data } = await supabaseClient
+      .from("battle_rooms")
+      .select("host_score, guest_score")
+      .eq("room_code", currentBattleRoomCode)
+      .maybeSingle();
+if (data) {
+battleOpponentScore = (battleRole === "host") ? data.guest_score : data.host_score;
+updateBattleScoreboardUI();
+}
+}, 2000);
+showQuestion();
+}
+function updateBattleScoreboardUI() {
+if (!battleMyStatus || !battleOppStatus) return;
+battleMyStatus.textContent = "自分：" + score + "点";
+battleOppStatus.textContent = battleOpponentName + "：" + battleOpponentScore + "点";
+}
+function syncMyBattleProgress(isFinished) {
+if (!currentBattleRoomCode) return;
+const updateObj = (battleRole === "host")
+? { host_score: score, host_finished: isFinished }
+: { guest_score: score, guest_finished: isFinished };
+supabaseClient.from("battle_rooms").update(updateObj).eq("room_code", currentBattleRoomCode);
+updateBattleScoreboardUI();
+}
+// 結果画面で2人とも終わるのを待って最終勝敗を表示する関数
+function waitForBattleFinalResult() {
+stopBattlePolling();
+battlePollInterval = setInterval(async () => {
+const { data: room } = await supabaseClient
+.from("battle_rooms")
+.select("*")
+.eq("room_code", currentBattleRoomCode)
+.maybeSingle();
+if (!room) {
+stopBattlePolling();
+return;
+}
+const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
+const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
+if (oppFinished) {
+stopBattlePolling();
+isBattleMode = false;
+if (battleScoreboard) battleScoreboard.classList.add("hidden");
+let verdict = "";
+if (score > oppScore) {
+verdict = "🏆 あなたの勝ち！！";
+playCorrectSound();
+} else if (score < oppScore) {
+verdict = "😢 あなたの負け…";
+playWrongSound();
+} else {
+verdict = "🤝 引き分け！";
+}
+pointRewardText.textContent =
+verdict + "\n" +
+"あなた：" + score + "問正解  vs  " + battleOpponentName + "：" + oppScore + "問正解";
+}
+}, 1500);
+}

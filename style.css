@@ -884,3 +884,48 @@ body {
   background-color: #adb5bd;
   cursor: not-allowed;
 }
+
+/* --- 友達対戦システムのデザイン --- */
+.battle-btn {
+  background: linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%);
+  font-weight: bold;
+}
+
+.battle-btn:hover {
+  opacity: 0.92;
+}
+
+.room-code-box {
+  font-size: 32px;
+  font-weight: bold;
+  letter-spacing: 8px;
+  color: #dc3545;
+  background-color: #fff5f5;
+  border: 2px dashed #dc3545;
+  border-radius: 10px;
+  padding: 10px;
+  margin: 8px 0;
+}
+
+.lobby-players-box {
+  background-color: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 14px;
+  text-align: left;
+  margin-top: 8px;
+}
+
+.battle-scoreboard {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #fff3cd;
+  border: 1px solid #ffeeba;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
