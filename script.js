@@ -12,6 +12,10 @@ let currentDifficulty = "";
 const DAILY_QUIZ_COUNT = 5;
 const GENRE_QUIZ_COUNT = 10;
 
+// ★ ファイルの一番上の外側に置く！
+let isDailyMode = false;
+let isBattleMode = false;
+
 // ★ セキュリティ・復元・管理者設定
 const IMPOSSIBLE_POINTS_LIMIT = 100000; // 10万P以上はチートとみなす
 const SAFE_ALLOWANCE_LIMIT = 1000;      // 1,000P以下は誤作動防止で自動許可
@@ -82,7 +86,6 @@ let selectedQuestions = [];
 let currentQuestionIndex = 0;
 let score = 0;
 let timerInterval = null;
-let isDailyMode = false;
 let cachedFriendIds = [];
 let currentReportTarget = null;
 
@@ -1427,25 +1430,23 @@ highlightAllChoices(currentQuiz.correct);
 nextBtn.classList.remove("hidden");
 });
 });
-nextBtn.addEventListener("click", () => {
-currentQuestionIndex++;
-nextBtn.addEventListener("click", () => {
+// ★ addEventListener ではなく onclick にすることで、絶対に1問ずつしか進まないようにする！
+nextBtn.onclick = () => {
   currentQuestionIndex++;
   if (isBattleMode) {
-    syncMyBattleProgress(false); // ★ 次の問題に進んだことも相手へ即送信！
+    syncMyBattleProgress(false);
   }
   if (currentQuestionIndex < selectedQuestions.length) {
     showQuestion();
   } else {
     showResult();
   }
-});
+};
 if (currentQuestionIndex < selectedQuestions.length) {
 showQuestion();
 } else {
 showResult();
 }
-});
 if (quitQuizBtn) {
 quitQuizBtn.addEventListener("click", () => {
 if (!confirm("クイズを途中でやめてホーム画面に戻りますか？\n（※今回のスコアやクエスト進捗は記録されません）")) return;
@@ -2384,7 +2385,6 @@ setInterval(checkUserBanStatus, 10000);
 // ==========================================
 // ★ 友達と勝負する！（4桁パスワード対戦システム）
 // ==========================================
-let isBattleMode = false;
 let currentBattleRoomCode = "";
 let battleRole = ""; // "host" または "guest"
 let battleOpponentName = "相手";
@@ -2672,10 +2672,9 @@ if (leaveBattleLobbyBtn) {
   });
 }
 
-// 2人同時にバトルクイズを開始する関数
 function beginBattleQuiz(room) {
-  isBattleMode = true;
-  isDailyMode = false;
+  if (isBattleMode) return;
+  isBattleMode = true;   // ★ let を消して true にする！
   battleOpponentScore = 0;
   battleOpponentQuestionNum = 1;
 
