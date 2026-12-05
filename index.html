@@ -451,7 +451,7 @@
     </div>
   </div>
 
-  <!-- ★ 友達と勝負する（部屋作成・参加・待機）モーダル -->
+   <!-- ★ 友達と勝負する（部屋作成・参加・待機）モーダル -->
   <div id="battle-modal" class="modal-overlay hidden">
     <div class="modal-content ranking-modal-content">
       <h3>⚔️ 友達とクイズ勝負！</h3>
@@ -466,18 +466,27 @@
         <button id="close-battle-modal-btn" class="btn back-btn" style="margin-top: 12px;">閉じる</button>
       </div>
 
-      <!-- ステップ2A：部屋を作る（ジャンル＆難易度設定） -->
+      <!-- ステップ2A：部屋を作る（モード＆ジャンル＆難易度設定） -->
       <div id="battle-step-create" class="hidden">
-        <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">1. ジャンルを選ぶ</p>
+        <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">1. 対戦モードを選ぶ</p>
+        <select id="battle-mode-select" class="feedback-select" style="margin-bottom: 10px;">
+          <option value="normal" selected>⚔️ 普通モード（10問勝負）</option>
+          <option value="minute">⏱️ ミニッツチャレンジ（1分間で何問正解できるか）</option>
+          <option value="nomiss">💀 ノーミスモード（1回ミスしたら即終了）</option>
+        </select>
+
+        <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">2. ジャンルを選ぶ</p>
         <select id="battle-genre-select" class="feedback-select" style="margin-bottom: 10px;"></select>
 
-        <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">2. 難易度（制限時間）を選ぶ</p>
-        <select id="battle-diff-select" class="feedback-select" style="margin-bottom: 12px;">
-          <option value="15|簡単">🌱 簡単（15秒）</option>
-          <option value="10|普通(中級)" selected>🌿 普通(中級)（10秒）</option>
-          <option value="5|難しい">🔥 難しい（5秒）</option>
-          <option value="3|マスター">👑 マスター（3秒）</option>
-        </select>
+        <div id="battle-diff-wrapper">
+          <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">3. 1問ごとの難易度（制限時間）を選ぶ</p>
+          <select id="battle-diff-select" class="feedback-select" style="margin-bottom: 12px;">
+            <option value="15|簡単">🌱 簡単（15秒）</option>
+            <option value="10|普通(中級)" selected>🌿 普通(中級)（10秒）</option>
+            <option value="5|難しい">🔥 難しい（5秒）</option>
+            <option value="3|マスター">👑 マスター（3秒）</option>
+          </select>
+        </div>
 
         <button id="confirm-create-room-btn" class="btn" style="background-color: #28a745; font-weight: bold;">パスワードを発行して部屋を作る</button>
         <button id="back-battle-from-create" class="btn back-btn" style="margin-top: 8px;">戻る</button>
@@ -517,7 +526,7 @@
       </div>
     </div>
   </div>
-
+  
  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="questions.js"></script>
   <script src="script.js"></script>
