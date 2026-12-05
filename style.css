@@ -21,8 +21,9 @@ body {
   text-align: center;
 }
 
+/* ★ .hidden が他の display: flex より必ず優先されるようにする */
 .hidden {
-  display: none;
+  display: none !important;
 }
 
 .btn {

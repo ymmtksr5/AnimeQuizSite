@@ -1328,18 +1328,24 @@ showOnlyScreen(quizScreen);
 showQuestion();
 });
 function showQuestion() {
-feedback.textContent = "";
-if (battleScoreboard) {
-  if (isBattleMode) {
-    battleScoreboard.classList.remove("hidden");
-    updateBattleScoreboardUI();
-  } else {
-    battleScoreboard.classList.add("hidden");
+  feedback.textContent = "";
+  nextBtn.classList.add("hidden");
+
+  // ★ 友達対戦モード（isBattleMode === true）のときだけ VS バーを表示し、それ以外は必ず隠す！
+  const sb = document.getElementById("battle-scoreboard");
+  if (sb) {
+    if (isBattleMode) {
+      sb.classList.remove("hidden");
+      if (typeof updateBattleScoreboardUI === "function") {
+        updateBattleScoreboardUI();
+      }
+    } else {
+      sb.classList.add("hidden");
+    }
   }
-}
-nextBtn.classList.add("hidden");
-const currentQuiz = selectedQuestions[currentQuestionIndex];
-if (!currentQuiz) return;
+
+  const currentQuiz = selectedQuestions[currentQuestionIndex];
+  if (!currentQuiz) return;
 if (questionProgress) {
 questionProgress.textContent = "第 " + (currentQuestionIndex + 1) + " / " + selectedQuestions.length + " 問";
 }
@@ -1423,6 +1429,17 @@ nextBtn.classList.remove("hidden");
 });
 nextBtn.addEventListener("click", () => {
 currentQuestionIndex++;
+nextBtn.addEventListener("click", () => {
+  currentQuestionIndex++;
+  if (isBattleMode) {
+    syncMyBattleProgress(false); // ★ 次の問題に進んだことも相手へ即送信！
+  }
+  if (currentQuestionIndex < selectedQuestions.length) {
+    showQuestion();
+  } else {
+    showResult();
+  }
+});
 if (currentQuestionIndex < selectedQuestions.length) {
 showQuestion();
 } else {
@@ -2372,6 +2389,7 @@ let currentBattleRoomCode = "";
 let battleRole = ""; // "host" または "guest"
 let battleOpponentName = "相手";
 let battleOpponentScore = 0;
+let battleOpponentQuestionNum = 1; // ★ 相手が今何問目かを保存
 let battlePollInterval = null;
 
 const battleMenuBtn = document.getElementById("battle-menu-btn");
@@ -2659,6 +2677,7 @@ function beginBattleQuiz(room) {
   isBattleMode = true;
   isDailyMode = false;
   battleOpponentScore = 0;
+  battleOpponentQuestionNum = 1;
 
   currentTimeLimit = room.time_limit;
   selectedQuestions = room.questions;
@@ -2669,33 +2688,63 @@ function beginBattleQuiz(room) {
   showOnlyScreen(quizScreen);
   genreLabel.textContent = "⚔️ 友達対戦：" + room.genre + "【" + room.difficulty + "・" + room.time_limit + "秒】";
 
-  // プレイ中も相手のスコアを2秒おきに取得してスコアバーを更新
+  // プレイ中も相手のスコアと「何問目か」を1.5秒おきに取得して更新
   stopBattlePolling();
   battlePollInterval = setInterval(async () => {
     const { data } = await supabaseClient
       .from("battle_rooms")
-      .select("host_score, guest_score")
+      .select("host_score, guest_score, host_question_num, guest_question_num")
       .eq("room_code", currentBattleRoomCode)
       .maybeSingle();
-if (data) {
-battleOpponentScore = (battleRole === "host") ? data.guest_score : data.host_score;
-updateBattleScoreboardUI();
+
+    if (data) {
+      if (battleRole === "host") {
+        battleOpponentScore = data.guest_score || 0;
+        battleOpponentQuestionNum = data.guest_question_num || 1;
+      } else {
+        battleOpponentScore = data.host_score || 0;
+        battleOpponentQuestionNum = data.host_question_num || 1;
+      }
+      updateBattleScoreboardUI();
+    }
+  }, 1500);
+
+  showQuestion();
 }
-}, 2000);
-showQuestion();
-}
+
+// ★ スコアバーに「点数」と「何問目か」の両方を表示する関数
 function updateBattleScoreboardUI() {
-if (!battleMyStatus || !battleOppStatus) return;
-battleMyStatus.textContent = "自分：" + score + "点";
-battleOppStatus.textContent = battleOpponentName + "：" + battleOpponentScore + "点";
+  if (!battleMyStatus || !battleOppStatus) return;
+  const totalQ = selectedQuestions.length || 10;
+  const myCurrentQ = Math.min(currentQuestionIndex + 1, totalQ);
+  const oppCurrentQ = Math.min(battleOpponentQuestionNum, totalQ);
+
+  battleMyStatus.textContent = "自分：" + score + "点 (" + myCurrentQ + "/" + totalQ + "問)";
+  battleOppStatus.textContent = battleOpponentName + "：" + battleOpponentScore + "点 (" + oppCurrentQ + "/" + totalQ + "問)";
 }
+
+// ★ 自分のスコアと「今何問目か」を Supabase へ確実に送信する関数
 function syncMyBattleProgress(isFinished) {
-if (!currentBattleRoomCode) return;
-const updateObj = (battleRole === "host")
-? { host_score: score, host_finished: isFinished }
-: { guest_score: score, guest_finished: isFinished };
-supabaseClient.from("battle_rooms").update(updateObj).eq("room_code", currentBattleRoomCode);
-updateBattleScoreboardUI();
+  if (!currentBattleRoomCode) return;
+
+  const totalQ = selectedQuestions.length || 10;
+  const currentQNum = isFinished ? totalQ : Math.min(currentQuestionIndex + 1, totalQ);
+
+  const updateObj = (battleRole === "host")
+    ? { host_score: score, host_question_num: currentQNum, host_finished: isFinished }
+    : { guest_score: score, guest_question_num: currentQNum, guest_finished: isFinished };
+
+  supabaseClient
+    .from("battle_rooms")
+    .update(updateObj)
+    .eq("room_code", currentBattleRoomCode)
+    .then(({ error }) => {
+      if (error) {
+        console.error("対戦進行度送信エラー:", error);
+      }
+    });
+
+  updateBattleScoreboardUI();
 }
 // 結果画面で2人とも終わるのを待って最終勝敗を表示する関数
 function waitForBattleFinalResult() {
