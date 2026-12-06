@@ -2866,3 +2866,73 @@ if (leaveBattleLobbyBtn) {
     battleModal.classList.add("hidden");
   };
 }
+
+// ==========================================
+// ★ 対戦スコア送信＆最終勝敗判定関数
+// ==========================================
+
+// 自分のスコアと進捗を Supabase へ確実に送信する関数
+function syncMyBattleProgress(isFinished) {
+  if (!currentBattleRoomCode) return;
+
+  const totalQ = selectedQuestions.length || 10;
+  const currentQNum = isFinished ? totalQ : Math.min(currentQuestionIndex + 1, totalQ);
+
+  const updateObj = (battleRole === "host")
+    ? { host_score: score, host_question_num: currentQNum, host_finished: isFinished }
+    : { guest_score: score, guest_question_num: currentQNum, guest_finished: isFinished };
+
+  supabaseClient
+    .from("battle_rooms")
+    .update(updateObj)
+    .eq("room_code", currentBattleRoomCode)
+    .then(({ error }) => {
+      if (error) {
+        console.error("対戦進行度送信エラー:", error);
+      }
+    });
+
+  updateBattleScoreboardUI();
+}
+
+// 結果画面で2人とも終わるのを待って最終勝敗を表示する関数
+function waitForBattleFinalResult() {
+  stopBattlePolling();
+  battlePollInterval = setInterval(async () => {
+    const { data: room } = await supabaseClient
+      .from("battle_rooms")
+      .select("*")
+      .eq("room_code", currentBattleRoomCode)
+      .maybeSingle();
+
+    if (!room) {
+      stopBattlePolling();
+      return;
+    }
+
+    const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
+    const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
+
+    if (oppFinished) {
+      stopBattlePolling();
+      isBattleMode = false;
+      if (battleScoreboard) battleScoreboard.classList.add("hidden");
+
+      let verdict = "";
+      if (score > oppScore) {
+        verdict = "🏆 あなたの勝ち！！";
+        playCorrectSound();
+      } else if (score < oppScore) {
+        verdict = "😢 あなたの負け…";
+        playWrongSound();
+      } else {
+        verdict = "🤝 引き分け！";
+      }
+
+      pointRewardText.style.whiteSpace = "pre-line";
+      pointRewardText.textContent =
+        verdict + "\n" +
+        "あなた：" + score + "問正解  vs  " + battleOpponentName + "：" + oppScore + "問正解";
+    }
+  }, 1500);
+}
