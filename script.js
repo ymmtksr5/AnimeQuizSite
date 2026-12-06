@@ -1422,16 +1422,67 @@ btn.style.color = "white";
 }
 });
 }
+// 時間切れになったときの処理
 function handleTimeUp() {
-const currentQuiz = selectedQuestions[currentQuestionIndex];
-if (!currentQuiz) return;
-playWrongSound();
-choiceBtns.forEach(b => b.disabled = true);
-highlightAllChoices(currentQuiz.correct);
-feedback.textContent = "⏰ 時間切れ！";
-feedback.style.color = "red";
-nextBtn.classList.remove("hidden");
+  const currentQuiz = selectedQuestions[currentQuestionIndex];
+  if (!currentQuiz) return;
+
+  playWrongSound();
+  choiceBtns.forEach(b => b.disabled = true);
+  highlightAllChoices(currentQuiz.correct);
+
+  // ★ ノーミスモードのときは時間切れでも即終了！
+  if (isBattleMode && currentBattleMode === "nomiss") {
+    feedback.textContent = "💀 時間切れ！ノーミス失敗で終了…";
+    feedback.style.color = "red";
+    nextBtn.classList.add("hidden");
+    setTimeout(() => showResult(), 1200);
+    return;
+  }
+
+  feedback.textContent = "⏰ 時間切れ！";
+  feedback.style.color = "red";
+  nextBtn.classList.remove("hidden");
 }
+
+// 選択肢ボタンを押したときの処理
+choiceBtns.forEach((btn, index) => {
+  btn.addEventListener("click", () => {
+    clearInterval(timerInterval);
+
+    const currentQuiz = selectedQuestions[currentQuestionIndex];
+    if (!currentQuiz) return;
+
+    choiceBtns.forEach(b => b.disabled = true);
+
+    if (index === currentQuiz.correct) {
+      playCorrectSound();
+      feedback.textContent = "⭕ 正解！";
+      feedback.style.color = "green";
+      btn.style.backgroundColor = "#28a745";
+      btn.style.color = "white";
+      score++;
+      if (isBattleMode) syncMyBattleProgress(false);
+    } else {
+      playWrongSound();
+      highlightAllChoices(currentQuiz.correct);
+
+      // ★ ノーミスモードのときは1回でも不正解になったら即終了！
+      if (isBattleMode && currentBattleMode === "nomiss") {
+        feedback.textContent = "💀 不正解！ノーミス失敗で終了…";
+        feedback.style.color = "red";
+        nextBtn.classList.add("hidden");
+        setTimeout(() => showResult(), 1200);
+        return;
+      }
+
+      feedback.textContent = "❌ 不正解…";
+      feedback.style.color = "red";
+    }
+
+    nextBtn.classList.remove("hidden");
+  });
+});
 choiceBtns.forEach((btn, index) => {
 btn.addEventListener("click", () => {
 clearInterval(timerInterval);
