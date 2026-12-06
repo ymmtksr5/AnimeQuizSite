@@ -1352,6 +1352,15 @@ function showQuestion() {
     }
   }
 
+  // ★ 友達対戦中は「途中でやめる」ボタンを隠して押せなくする！
+  if (quitQuizBtn) {
+    if (isBattleMode) {
+      quitQuizBtn.classList.add("hidden");
+    } else {
+      quitQuizBtn.classList.remove("hidden");
+    }
+  }
+
   const currentQuiz = selectedQuestions[currentQuestionIndex];
   if (!currentQuiz) return;
 if (questionProgress) {
@@ -2698,23 +2707,55 @@ function beginBattleQuiz(room) {
 
   // プレイ中も相手のスコアを1.5秒おきに取得して更新
   stopBattlePolling();
+ // ★ 試合開始時に「途中切断ペナルティ予約」を記録（ポイントありモードのとき -3P 対象）
+  if (isBattlePointMatch) {
+    localStorage.setItem("quizPendingDisconnectPenalty", JSON.stringify({
+      roomCode: currentBattleRoomCode,
+      penaltyPoints: 3
+    }));
+  }
+
+  // 初回の生存時刻を送信
+  sendBattleHeartbeat();
+
+  // プレイ中も相手のスコア・進捗・生存確認を1.5秒おきに監視
+  stopBattlePolling();
   battlePollInterval = setInterval(async () => {
+    // 自分の生存信号を送信
+    sendBattleHeartbeat();
+
     const { data } = await supabaseClient
       .from("battle_rooms")
-      .select("host_score, guest_score, host_question_num, guest_question_num")
+      .select("*")
       .eq("room_code", currentBattleRoomCode)
       .maybeSingle();
 
-    if (data) {
-      if (battleRole === "host") {
-        battleOpponentScore = data.guest_score || 0;
-        battleOpponentQuestionNum = data.guest_question_num || 1;
-      } else {
-        battleOpponentScore = data.host_score || 0;
-        battleOpponentQuestionNum = data.host_question_num || 1;
-      }
-      updateBattleScoreboardUI();
+    if (!data) return;
+
+    // 1. 相手がブラウザを閉じる等で強制離脱（aborted_by に相手の役割が入っている）した場合
+    const oppRole = (battleRole === "host") ? "guest" : "host";
+    if (data.aborted_by === oppRole || data.status === "aborted") {
+      handleOpponentDisconnected();
+      return;
     }
+
+    // 2. 相手の最終通信から12秒以上経過していたら「通信切断」とみなす
+    const oppLastSeen = (battleRole === "host") ? Number(data.guest_last_seen) : Number(data.host_last_seen);
+    const oppFinished = (battleRole === "host") ? data.guest_finished : data.host_finished;
+    if (!oppFinished && oppLastSeen > 0 && (Date.now() - oppLastSeen) > 12000) {
+      handleOpponentDisconnected();
+      return;
+    }
+
+    // 3. 通常のスコア・問題番号の更新
+    if (battleRole === "host") {
+      battleOpponentScore = data.guest_score || 0;
+      battleOpponentQuestionNum = data.guest_question_num || 1;
+    } else {
+      battleOpponentScore = data.host_score || 0;
+      battleOpponentQuestionNum = data.host_question_num || 1;
+    }
+    updateBattleScoreboardUI();
   }, 1500);
 
   showQuestion();
@@ -2737,25 +2778,33 @@ function updateBattleScoreboardUI() {
   }
 }
 // 結果画面で2人とも終わるのを待って最終勝敗を表示する関数
+// ★ 「function waitForBattleFinalResult()」の中にあるこちらに書きます！
 function waitForBattleFinalResult() {
-stopBattlePolling();
-battlePollInterval = setInterval(async () => {
-const { data: room } = await supabaseClient
-.from("battle_rooms")
-.select("*")
-.eq("room_code", currentBattleRoomCode)
-.maybeSingle();
-if (!room) {
-stopBattlePolling();
-return;
-}
-const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
-const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
-if (oppFinished) {
-stopBattlePolling();
-isBattleMode = false;
-if (battleScoreboard) battleScoreboard.classList.add("hidden");
-let verdict = "";
+  stopBattlePolling();
+  battlePollInterval = setInterval(async () => {
+    const { data: room } = await supabaseClient
+      .from("battle_rooms")
+      .select("*")
+      .eq("room_code", currentBattleRoomCode)
+      .maybeSingle();
+
+    if (!room) {
+      stopBattlePolling();
+      return;
+    }
+
+    const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
+    const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
+
+    if (oppFinished) {
+      // ★ ここ（let verdict = ""; のすぐ上）に貼り付けます！
+      localStorage.removeItem("quizPendingDisconnectPenalty");
+
+      stopBattlePolling();
+      isBattleMode = false;
+      if (battleScoreboard) battleScoreboard.classList.add("hidden");
+
+      let verdict = "";
 if (score > oppScore) {
 verdict = "🏆 あなたの勝ち！！";
 playCorrectSound();
@@ -2964,6 +3013,7 @@ function waitForBattleFinalResult() {
     const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
     const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
  if (oppFinished) {
+  
       stopBattlePolling();
       isBattleMode = false;
       if (battleScoreboard) battleScoreboard.classList.add("hidden");
@@ -3008,3 +3058,72 @@ function waitForBattleFinalResult() {
 if (getPlayerName() && pointsHeader) {
   pointsHeader.classList.remove("hidden");
 }
+
+// ==========================================
+// ★ 対戦中の通信切断検知＆ペナルティ処理
+// ==========================================
+
+// 自分の生存時刻（現在ミリ秒）をサーバーに送る関数
+function sendBattleHeartbeat() {
+  if (!isBattleMode || !currentBattleRoomCode) return;
+  const field = (battleRole === "host") ? { host_last_seen: Date.now() } : { guest_last_seen: Date.now() };
+  supabaseClient.from("battle_rooms").update(field).eq("room_code", currentBattleRoomCode).then(() => {});
+}
+
+// 相手が強制終了（切断）したとき、残っていた側のクイズを強制終了する関数（ポイント増減なし）
+function handleOpponentDisconnected() {
+  if (!isBattleMode) return;
+  stopBattlePolling();
+  clearInterval(timerInterval);
+  if (minuteChallengeInterval) {
+    clearInterval(minuteChallengeInterval);
+    minuteChallengeInterval = null;
+  }
+
+  // 残っていた側はペナルティ対象ではないので予約を解除
+  localStorage.removeItem("quizPendingDisconnectPenalty");
+
+  isBattleMode = false;
+  if (battleScoreboard) battleScoreboard.classList.add("hidden");
+  if (quitQuizBtn) quitQuizBtn.classList.remove("hidden");
+
+  alert("⚠️ 通信エラーが発生しました。\n（相手との接続が切れたため試合を強制終了します。ポイントの増減はありません）");
+  showOnlyScreen(startScreen);
+  updateDailyButtonState();
+  updateQuestButtonBadge();
+}
+
+// 対戦中にタブを閉じたりページを離れたりした瞬間にサーバーへ「切断した」と記録
+window.addEventListener("beforeunload", () => {
+  if (isBattleMode && currentBattleRoomCode) {
+    supabaseClient
+      .from("battle_rooms")
+      .update({ status: "aborted", aborted_by: battleRole })
+      .eq("room_code", currentBattleRoomCode)
+      .then(() => {});
+  }
+});
+
+// ★ サイトを開いた瞬間に「前回の対戦を強制終了して逃げた記録」がないかチェックする関数
+function checkDisconnectPenaltyOnStartup() {
+  const rawPenalty = localStorage.getItem("quizPendingDisconnectPenalty");
+  if (!rawPenalty) return;
+
+  // 記録を削除（1回だけ罰則を適用）
+  localStorage.removeItem("quizPendingDisconnectPenalty");
+
+  try {
+    const info = JSON.parse(rawPenalty);
+    const penalty = Number(info.penaltyPoints) || 3;
+    const nextPts = Math.max(0, getPoints() - penalty);
+
+    savePointsSecurely(nextPts, getUsedPoints(), false);
+    updatePointsDisplay();
+    syncScoreToCloud();
+
+    alert("⚠️ 通信エラー（強制的な終了）が起こったため、負け判定となりました。\nポイントが " + penalty + " P 減少しました。");
+  } catch (e) {}
+}
+
+// サイト起動時に切断ペナルティチェックを実行
+checkDisconnectPenaltyOnStartup();
