@@ -8,13 +8,10 @@
 </head>
 <body>
   <div class="container">
-    <!-- 右上のポイント表示ボタン -->
-    <div id="points-header" class="points-header hidden">
-       <!-- 右上のメニュー（・・・）＆ポイント表示ボタン -->
+    <!-- ★ 右上のメニュー（・・・）＆ポイント表示ボタン -->
     <div id="points-header" class="points-header hidden">
       <button id="menu-dots-btn" class="menu-dots-btn" title="メニューを開く">・・・</button>
       <button id="points-display" class="points-badge" title="クリックしてポイントを両替">🏆 0 P</button>
-    </div>
     </div>
 
     <!-- 0. 最初の名前登録画面 -->
@@ -477,6 +474,13 @@
 
         <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">2. ジャンルを選ぶ</p>
         <select id="battle-genre-select" class="feedback-select" style="margin-bottom: 10px;"></select>
+
+        <!-- ★ ポイントあり / ポイントなし 選択を追加 -->
+        <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">4. ポイントモードを選ぶ</p>
+        <select id="battle-point-mode-select" class="feedback-select" style="margin-bottom: 12px;">
+          <option value="false" selected>🕊️ ポイントなしモード（増減なし）</option>
+          <option value="true">💰 ポイントありモード（勝ち +3P / 負け -3P）</option>
+        </select>
 
         <div id="battle-diff-wrapper">
           <p style="font-size: 13px; font-weight: bold; margin-bottom: 6px;">3. 1問ごとの難易度（制限時間）を選ぶ</p>

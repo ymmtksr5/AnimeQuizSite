@@ -16,6 +16,8 @@ const GENRE_QUIZ_COUNT = 10;
 let isDailyMode = false;
 let isBattleMode = false;
 let currentBattleMode = "normal"; // "normal" / "minute" / "nomiss"
+let isBattlePointMatch = false; // ★ trueなら勝敗で±3P変動する
+const battlePointModeSelect = document.getElementById("battle-point-mode-select");
 let minuteChallengeInterval = null;
 let minuteTimeLeft = 60;
 
@@ -1446,8 +1448,9 @@ function handleTimeUp() {
 }
 
 // 選択肢ボタンを押したときの処理
+// 選択肢ボタンを押したときの処理（btn.onclick にして2重反応を完全防止）
 choiceBtns.forEach((btn, index) => {
-  btn.addEventListener("click", () => {
+  btn.onclick = () => {
     clearInterval(timerInterval);
 
     const currentQuiz = selectedQuestions[currentQuestionIndex];
@@ -1467,7 +1470,7 @@ choiceBtns.forEach((btn, index) => {
       playWrongSound();
       highlightAllChoices(currentQuiz.correct);
 
-      // ★ ノーミスモードのときは1回でも不正解になったら即終了！
+      // ノーミスモードのときは1回でも不正解になったら即終了
       if (isBattleMode && currentBattleMode === "nomiss") {
         feedback.textContent = "💀 不正解！ノーミス失敗で終了…";
         feedback.style.color = "red";
@@ -1481,31 +1484,7 @@ choiceBtns.forEach((btn, index) => {
     }
 
     nextBtn.classList.remove("hidden");
-  });
-});
-choiceBtns.forEach((btn, index) => {
-btn.addEventListener("click", () => {
-clearInterval(timerInterval);
-const currentQuiz = selectedQuestions[currentQuestionIndex];
-if (!currentQuiz) return;
-choiceBtns.forEach(b => b.disabled = true);
-if (index === currentQuiz.correct) {
-playCorrectSound();
-feedback.textContent = "⭕ 正解！";
-feedback.style.color = "green";
-btn.style.backgroundColor = "#28a745";
-btn.style.color = "white";
-score++;
-if (isBattleMode) syncMyBattleProgress(false); // ★ 対戦中ならスコアをリアルタイム送信
-
-} else {
-playWrongSound();
-feedback.textContent = "❌ 不正解…";
-feedback.style.color = "red";
-highlightAllChoices(currentQuiz.correct);
-}
-nextBtn.classList.remove("hidden");
-});
+  };
 });
 // ★ addEventListener ではなく onclick にすることで、絶対に1問ずつしか進まないようにする！
 nextBtn.onclick = () => {
@@ -2598,15 +2577,21 @@ function getBattleModeLabel(mode) {
   return "⚔️ 普通モード(10問)";
 }
 
-// ホストが部屋を作成する処理（3モード対応）
 if (confirmCreateRoomBtn) {
-  confirmCreateRoomBtn.addEventListener("click", async () => {
+  confirmCreateRoomBtn.onclick = async () => {
     const selectedMode = battleModeSelect ? battleModeSelect.value : "normal";
+    const selectedPointMatch = battlePointModeSelect ? (battlePointModeSelect.value === "true") : false;
+
+    // ★ ポイントありモードのときは所持ポイントが 3 P 以上必要！
+    if (selectedPointMatch && getPoints() < 3) {
+      alert("⚠️ ポイントありモードで部屋を作るには、所持ポイントが 3 P 以上必要です！");
+      return;
+    }
+
     const selectedGenre = battleGenreSelect.value;
     const [timeStr, diffName] = battleDiffSelect.value.split("|");
     const timeSec = (selectedMode === "minute") ? 60 : (Number(timeStr) || 10);
 
-    // ミニッツ・ノーミスは問題切れしないようそのジャンルの全問題をシャッフルして入れる
     const rawList = shuffleArray(quizDataByGenre[selectedGenre]).map(prepareShuffledQuestion);
     const roomQuestions = (selectedMode === "normal") ? rawList.slice(0, GENRE_QUIZ_COUNT) : rawList;
 
@@ -2620,6 +2605,7 @@ if (confirmCreateRoomBtn) {
     const { error } = await supabaseClient.from("battle_rooms").upsert({
       room_code: code,
       battle_mode: selectedMode,
+      is_point_match: selectedPointMatch, // ★ ポイントモードを保存
       genre: selectedGenre,
       difficulty: (selectedMode === "minute") ? "60秒勝負" : diffName,
       time_limit: timeSec,
@@ -2639,15 +2625,22 @@ if (confirmCreateRoomBtn) {
     confirmCreateRoomBtn.textContent = "パスワードを発行して部屋を作る";
 
     if (error) {
-      alert("部屋の作成に失敗しました。SQL設定を確認してください。");
+      alert("部屋の作成に失敗しました。");
       return;
     }
 
     battleRole = "host";
     currentBattleRoomCode = code;
     currentBattleMode = selectedMode;
+    isBattlePointMatch = selectedPointMatch;
+
+    const ptLabel = selectedPointMatch ? "【💰ポイントあり：±3P】" : "【🕊️ポイントなし】";
     lobbyRoomCode.textContent = code;
-    lobbyRoomRule.textContent = getBattleModeLabel(selectedMode) + " / " + selectedGenre + (selectedMode === "minute" ? "" : "【" + diffName + "・" + timeSec + "秒】");
+    lobbyRoomRule.textContent =
+      getBattleModeLabel(selectedMode) + " " + ptLabel + "\n" +
+      "ジャンル：" + selectedGenre + (selectedMode === "minute" ? "" : "（" + diffName + "・" + timeSec + "秒）");
+    lobbyRoomRule.style.whiteSpace = "pre-line";
+
     lobbyHostName.textContent = myName + "（あなた）";
     lobbyGuestName.textContent = "相手の参加を待っています...";
     hostStartBattleBtn.classList.add("hidden");
@@ -2655,9 +2648,8 @@ if (confirmCreateRoomBtn) {
 
     showBattleStep(battleStepLobby);
     startLobbyPolling();
-  });
+  };
 }
-
 // ゲスト参加時のロビー表示もモード名に対応
 // ※confirmJoinRoomBtn の中の lobbyRoomRule.textContent の行を以下に書き換えてください：
 // lobbyRoomRule.textContent = getBattleModeLabel(room.battle_mode) + " / " + room.genre + (room.battle_mode === "minute" ? "" : "【" + room.difficulty + "・" + room.time_limit + "秒】");
@@ -2853,6 +2845,11 @@ if (confirmJoinRoomBtn) {
       joinRoomError.textContent = "❌ この部屋はすでに満員です。";
       return;
     }
+  // ★ ポイントありモードの部屋なら、ゲストも 3 P 以上持っているかチェック！
+    if (room.is_point_match && getPoints() < 3) {
+      joinRoomError.textContent = "❌ この部屋は「ポイントありモード（±3P）」のため、3 P 以上必要です！";
+      return;
+    }
 
     const myName = getPlayerName() || "ゲスト";
     await supabaseClient
@@ -2860,15 +2857,18 @@ if (confirmJoinRoomBtn) {
       .update({ guest_uid: getUserId(), guest_name: myName })
       .eq("room_code", code);
 
-    battleRole = "guest";
+  battleRole = "guest";
     currentBattleRoomCode = code;
     currentBattleMode = room.battle_mode || "normal";
+    isBattlePointMatch = Boolean(room.is_point_match);
     battleOpponentName = room.host_name;
 
+    const ptLabel = isBattlePointMatch ? "【💰ポイントあり：±3P】" : "【🕊️ポイントなし】";
     lobbyRoomCode.textContent = code;
     lobbyRoomRule.textContent =
-      getBattleModeLabel(currentBattleMode) + " / " + room.genre +
-      (currentBattleMode === "minute" ? "" : "【" + room.difficulty + "・" + room.time_limit + "秒】");
+      getBattleModeLabel(currentBattleMode) + " " + ptLabel + "\n" +
+      "ジャンル：" + room.genre + (currentBattleMode === "minute" ? "" : "（" + room.difficulty + "・" + room.time_limit + "秒）");
+    lobbyRoomRule.style.whiteSpace = "pre-line";
     lobbyHostName.textContent = room.host_name;
     lobbyGuestName.textContent = myName + "（あなた）";
     hostStartBattleBtn.classList.add("hidden");
@@ -2963,27 +2963,48 @@ function waitForBattleFinalResult() {
 
     const oppFinished = (battleRole === "host") ? room.guest_finished : room.host_finished;
     const oppScore = (battleRole === "host") ? room.guest_score : room.host_score;
-
-    if (oppFinished) {
+ if (oppFinished) {
       stopBattlePolling();
       isBattleMode = false;
       if (battleScoreboard) battleScoreboard.classList.add("hidden");
 
       let verdict = "";
+      let pointChangeMsg = "";
+
       if (score > oppScore) {
         verdict = "🏆 あなたの勝ち！！";
         playCorrectSound();
+        if (isBattlePointMatch) {
+          addPoints(3);
+          pointChangeMsg = "\n💰 対戦勝利ボーナス： +3 P 獲得！";
+        }
       } else if (score < oppScore) {
         verdict = "😢 あなたの負け…";
         playWrongSound();
+        if (isBattlePointMatch) {
+          const nextPts = Math.max(0, getPoints() - 3);
+          savePointsSecurely(nextPts, getUsedPoints(), false);
+          updatePointsDisplay();
+          syncScoreToCloud();
+          pointChangeMsg = "\n💸 対戦敗北ペナルティ： -3 P 減少…";
+        }
       } else {
         verdict = "🤝 引き分け！";
+        if (isBattlePointMatch) {
+          pointChangeMsg = "\n⚖️ 引き分けのためポイント変動なし（±0 P）";
+        }
       }
 
       pointRewardText.style.whiteSpace = "pre-line";
       pointRewardText.textContent =
         verdict + "\n" +
-        "あなた：" + score + "問正解  vs  " + battleOpponentName + "：" + oppScore + "問正解";
+        "あなた：" + score + "問正解  vs  " + battleOpponentName + "：" + oppScore + "問正解" +
+        pointChangeMsg;
     }
   }, 1500);
+}
+
+// ★ プレイヤー名が登録済みなら「・・・」とポイントヘッダーを必ず表示する
+if (getPlayerName() && pointsHeader) {
+  pointsHeader.classList.remove("hidden");
 }
