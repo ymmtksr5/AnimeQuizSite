@@ -3211,3 +3211,118 @@ function checkDisconnectPenaltyOnStartup() {
 
 // サイト起動時に切断ペナルティチェックを実行
 checkDisconnectPenaltyOnStartup();
+
+// ==========================================
+// ★ 確実に動く BAN 実行＆画面ロックシステム
+// ==========================================
+
+// 画面全体（body）を完全に破壊してアクセス禁止画面にする関数
+function lockSiteForever(reason) {
+  localStorage.setItem("quizUserBannedFlag", "true");
+  localStorage.setItem("quizUserBanReason", reason || "利用規約違反が確認されたため");
+
+  document.body.innerHTML =
+    "<div style='min-height:100vh; width:100%; background:#111; color:#fff; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:20px; box-sizing:border-box; font-family:sans-serif;'>" +
+      "<div style='max-width:420px; border:3px solid #dc3545; border-radius:12px; padding:25px; background:#1e1e1e;'>" +
+        "<h1 style='color:#dc3545; margin-top:0;'>🚫 アクセス禁止</h1>" +
+        "<p style='font-size:15px; line-height:1.6;'>あなたは利用規約違反により、このサイトの閲覧およびプレイが禁止されました。</p>" +
+        "<p style='font-size:13px; color:#ffc107; background:#2c2c2c; padding:10px; border-radius:6px;'>理由：" + (reason || "不正行為") + "</p>" +
+        "<p style='font-size:12px; color:#999; margin-bottom:0;'>※この画面はブラウザの操作では解除できません。</p>" +
+      "</div>" +
+    "</div>";
+}
+
+// 対象ユーザーをアクセス禁止（BAN）にする関数
+async function executeUserBan(reportId, targetUid, targetName, reason) {
+  // 対象ユーザーの端末指紋を ranking テーブルから取得
+  let targetDeviceHash = null;
+  try {
+    const { data: targetRow } = await supabaseClient
+      .from("ranking")
+      .select("device_hash")
+      .eq("user_id", targetUid)
+      .maybeSingle();
+    if (targetRow && targetRow.device_hash) {
+      targetDeviceHash = targetRow.device_hash;
+    }
+  } catch (e) {}
+
+  // banned_users テーブルに登録
+  const { error: banError } = await supabaseClient.from("banned_users").upsert({
+    user_id: targetUid,
+    player_name: targetName,
+    reason: reason || "繰り返しの違反行為",
+    banned_by: currentAdminLabel || "運営",
+    device_hash: targetDeviceHash
+  });
+
+  if (banError) {
+    console.error("BAN登録エラー:", banError);
+    alert("❌ BANの登録に失敗しました：" + banError.message);
+    return;
+  }
+
+  // ranking テーブルのポイントを 0 に更新
+  await supabaseClient.from("ranking").update({ points: 0, is_banned: true }).eq("user_id", targetUid);
+
+  // 通報のステータスを完了に更新
+  if (reportId) {
+    await supabaseClient.from("reports").update({ status: "banned" }).eq("id", reportId);
+  }
+
+  alert("🚫 「" + targetName + "」をアクセス禁止（BAN）にしました！");
+  if (typeof loadReportsForAdmin === "function") loadReportsForAdmin();
+  if (typeof loadBannedUsersForAdmin === "function") loadBannedUsersForAdmin();
+}
+
+// 自分がアクセス禁止（BAN）されているかチェックする関数（.or()を使わない確実な2段階チェック）
+async function checkUserBanStatus() {
+  const uid = getUserId();
+  const myDeviceHash = (typeof getDeviceFingerprint === "function") ? getDeviceFingerprint() : "";
+
+  // 1. まず自分の user_id で BAN されているか確認
+  const { data: byId, error: err1 } = await supabaseClient
+    .from("banned_users")
+    .select("*")
+    .eq("user_id", uid)
+    .maybeSingle();
+
+  if (err1) {
+    console.error("BANチェックエラー:", err1);
+    return;
+  }
+
+  if (byId) {
+    lockSiteForever(byId.reason);
+    return;
+  }
+
+  // 2. 次に端末指紋（device_hash）で BAN されているか確認
+  if (myDeviceHash) {
+    const { data: byDev } = await supabaseClient
+      .from("banned_users")
+      .select("*")
+      .eq("device_hash", myDeviceHash)
+      .limit(1);
+
+    if (byDev && byDev.length > 0) {
+      lockSiteForever(byDev[0].reason);
+      return;
+    }
+  }
+
+  // 3. どちらにも該当しなければ BAN されていない（解除済みなら画面を復帰）
+  const wasBanned = (localStorage.getItem("quizUserBannedFlag") === "true");
+  localStorage.removeItem("quizUserBannedFlag");
+  localStorage.removeItem("quizUserBanReason");
+  localStorage.removeItem("quizCheatStrikes");
+
+  if (wasBanned) {
+    alert("✅ 運営によってアクセス禁止（BAN）が解除されました！");
+    location.reload();
+  }
+}
+
+// 起動時 ＋ 5秒ごとに自動監視（GitHub Pages にアップロード済みのURLで相手が開くと即座に真っ暗になります）
+checkUserBanStatus();
+setInterval(checkUserBanStatus, 5000);
