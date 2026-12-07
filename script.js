@@ -84,7 +84,9 @@ const SHOP_SKINS = [
   { id: "gold",     name: "ロイヤルゴールド",       price: 40, bg: "linear-gradient(135deg, #fddb92 0%, #d1fdff 100%)" },
   { id: "galaxy",   name: "ミッドナイトギャラクシー", price: 60, bg: "linear-gradient(135deg, #30cfd0 0%, #330867 100%)" },
   { id: "burn",   name: "バーンレッド", price: 80, bg: "linear-gradient(135deg, #ff7e7e 0%, #a32d2d 100%)" },
-  { id: "ying",   name: "陰陽ブラック", price: 80, bg: "linear-gradient(135deg, #000000 0%, #a5a5a5 100%)" }
+  { id: "ying",   name: "陰陽ブラック", price: 100, bg: "linear-gradient(135deg, #000000 0%, #a5a5a5 100%)" },
+  { id: "R_sunset",   name: "ロイヤルサンセット", price: 150, bg: "linear-gradient(135deg, #ff5500 0%, #ff1111 100%)" },
+  { id: "mythic",   name: "ミシックイエロー", price: 200, bg: "linear-gradient(135deg, #ffff00 0%, #fcff64 100%)" }
 ];
 
 let selectedQuestions = [];
@@ -459,13 +461,62 @@ if (nextState) playCorrectSound();
 // ==========================================
 // ポイント・セキュリティ・バックアップ・ランク管理
 // ==========================================
-function getUserId() {
-let uid = localStorage.getItem("quizUserId");
-if (!uid) {
-uid = "user_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
-localStorage.setItem("quizUserId", uid);
+// ★ 端末固有の指紋（Device Fingerprint）を生成する関数（localStorageを消しても同じ端末なら同じ値になる）
+function getDeviceFingerprint() {
+  const raw = [
+    navigator.userAgent,
+    navigator.language,
+    screen.width + "x" + screen.height,
+    screen.colorDepth,
+    new Date().getTimezoneOffset(),
+    navigator.hardwareConcurrency || "unknown"
+  ].join("|");
+
+  let hash = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    hash = ((hash << 5) - hash) + ch;
+    hash = hash & hash;
+  }
+  return "DEV_" + Math.abs(hash).toString(16);
 }
-return uid;
+
+// ★ Supabase サーバー認証と連携した改ざん不可能なユーザーID管理
+let verifiedServerUid = null;
+
+async function initSecureAuthSession() {
+  try {
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    if (sessionData && sessionData.session && sessionData.session.user) {
+      verifiedServerUid = sessionData.session.user.id;
+      localStorage.setItem("quizUserId", verifiedServerUid);
+      return verifiedServerUid;
+    }
+
+    // 初回アクセス時は Supabase サーバーから暗号署名付きの匿名ユーザーIDを発行してもらう
+    const { data: signData, error } = await supabaseClient.auth.signInAnonymously();
+    if (!error && signData && signData.user) {
+      verifiedServerUid = signData.user.id;
+      localStorage.setItem("quizUserId", verifiedServerUid);
+      return verifiedServerUid;
+    }
+  } catch (e) {
+    console.warn("認証セッション取得フォールバック:", e);
+  }
+  return getUserId();
+}
+
+function getUserId() {
+  // サーバー認証済みのIDがあれば、localStorageが書き換えられても必ずサーバー側の本物のIDを返す！
+  if (verifiedServerUid) {
+    return verifiedServerUid;
+  }
+  let uid = localStorage.getItem("quizUserId");
+  if (!uid) {
+    uid = "user_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+    localStorage.setItem("quizUserId", uid);
+  }
+  return uid;
 }
 function generatePointSignature(userId, points, usedPoints) {
 const secretKey = "QuizSecret_2026_Hamamatsu_#9821";
@@ -868,14 +919,15 @@ const name = getPlayerName();
 if (!name) return;
 const uid = getUserId();
 const totalPoints = getPoints() + getUsedPoints();
-supabaseClient
-.from("ranking")
-.upsert({
-user_id: uid,
-name: name,
-points: totalPoints,
-updated_at: new Date().toISOString()
-})
+  supabaseClient
+    .from("ranking")
+    .upsert({
+      user_id: uid,
+      name: name,
+      points: totalPoints,
+      device_hash: getDeviceFingerprint(), // ★ 端末指紋も記録
+      updated_at: new Date().toISOString()
+    })
 .then(({ error }) => {
 if (error) console.error("ランキング同期エラー:", error);
 });
@@ -950,20 +1002,6 @@ openReportModal(player.user_id, player.name || "ゲスト", player.points || 0);
 });
 li.appendChild(repBtn);
 }
-
-// ★ 運営ログイン中（currentAdminLabelがあるとき）はランキングから直接BANできる
-          if (currentAdminLabel) {
-            const directBanBtn = document.createElement("button");
-            directBanBtn.className = "report-mini-btn";
-            directBanBtn.style.backgroundColor = "#343a40";
-            directBanBtn.style.color = "white";
-            directBanBtn.textContent = "🚫 BAN";
-            directBanBtn.addEventListener("click", () => {
-              if (!confirm("プレイヤー「" + (player.name || "ゲスト") + "」を直接アクセス禁止（BAN）にしますか？")) return;
-              executeUserBan(null, player.user_id, player.name || "ゲスト", "運営による直接BAN");
-            });
-            li.appendChild(directBanBtn);
-          }
 
 rankingList.appendChild(li);
 });
@@ -1763,49 +1801,70 @@ alert("通報を開発者に送信しました。ご協力ありがとうござ�
 if (closeAdminBtn) {
 closeAdminBtn.addEventListener("click", () => adminModal.classList.add("hidden"));
 }
+// 通報リストの描画（「🔄 0Pリセット」の隣に「🚫 BANする」ボタンを配置）
 function loadReportsForAdmin() {
-adminReportList.innerHTML = "読み込み中...";
-supabaseClient
-.from("reports")
-.select("*")
-.eq("status", "pending")
-.then(({ data, error }) => {
-adminReportList.innerHTML = "";
-if (error || !data || data.length === 0) {
-adminReportList.innerHTML = "現在未対応の通報はありません。";
-return;
-}
-data.forEach(rep => {
-const card = document.createElement("div");
-card.className = "admin-report-card";
-card.innerHTML =
-"対象：" + rep.target_name + "（" + rep.target_points + " P）" +
-"理由：" + rep.reason + "" +
-(rep.detail ? "詳細：" + rep.detail + "" : "") +
-"通報者：" + rep.reporter_name + "";
-const btnRow = document.createElement("div");
-btnRow.className = "admin-btn-row";
-const resetExecBtn = document.createElement("button");
-resetExecBtn.className = "admin-reset-exec-btn";
-resetExecBtn.textContent = "⚠️ ポイントリセットさせる";
-resetExecBtn.addEventListener("click", () => {
-if (!confirm("【確認】\nプレイヤー「" + rep.target_name + "」（" + rep.target_points + " P）\nこの人にポイントリセットをさせますか？")) return;
-executeRemotePointReset(rep.id, rep.target_uid, rep.target_name);
-});
-const dismissBtn = document.createElement("button");
-dismissBtn.className = "admin-dismiss-btn";
-dismissBtn.textContent = "却下";
-dismissBtn.addEventListener("click", () => {
-supabaseClient.from("reports").update({ status: "dismissed" }).eq("id", rep.id).then(() => {
-loadReportsForAdmin();
-});
-});
-btnRow.appendChild(resetExecBtn);
-btnRow.appendChild(dismissBtn);
-card.appendChild(btnRow);
-adminReportList.appendChild(card);
-});
-});
+  adminReportList.innerHTML = "<p style='text-align:center;'>読み込み中...</p>";
+
+  supabaseClient
+    .from("reports")
+    .select("*")
+    .eq("status", "pending")
+    .then(({ data, error }) => {
+      adminReportList.innerHTML = "";
+      if (error || !data || data.length === 0) {
+        adminReportList.innerHTML = "<p style='text-align:center; color:#666;'>現在未対応の通報はありません。</p>";
+        return;
+      }
+
+      data.forEach(rep => {
+        const card = document.createElement("div");
+        card.className = "admin-report-card";
+        card.innerHTML =
+          "<div><strong>対象：</strong>" + rep.target_name + "（" + rep.target_points + " P）</div>" +
+          "<div><strong>理由：</strong>" + rep.reason + "</div>" +
+          (rep.detail ? "<div><strong>詳細：</strong>" + rep.detail + "</div>" : "") +
+          "<div style='font-size:11px; color:#666;'>通報者：" + rep.reporter_name + "</div>";
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "admin-btn-row";
+
+        // 1. 左側：「🔄 0Pリセット」ボタン
+        const resetExecBtn = document.createElement("button");
+        resetExecBtn.className = "admin-reset-exec-btn";
+        resetExecBtn.style.backgroundColor = "#fd7e14";
+        resetExecBtn.textContent = "🔄 0Pリセット";
+        resetExecBtn.addEventListener("click", () => {
+          if (!confirm("【確認】\nプレイヤー「" + rep.target_name + "」（" + rep.target_points + " P）\nこの人にポイントリセットをさせますか？")) return;
+          executeRemotePointReset(rep.id, rep.target_uid, rep.target_name);
+        });
+
+        // 2. 隣：「🚫 BANする」ボタン
+        const banExecBtn = document.createElement("button");
+        banExecBtn.className = "admin-reset-exec-btn";
+        banExecBtn.style.backgroundColor = "#dc3545";
+        banExecBtn.textContent = "🚫 BANする";
+        banExecBtn.addEventListener("click", () => {
+          if (!confirm("【重要】\nプレイヤー「" + rep.target_name + "」をアクセス禁止（BAN）にしますか？\n（※サイトの閲覧およびプレイが禁止されます）")) return;
+          executeUserBan(rep.id, rep.target_uid, rep.target_name, rep.reason);
+        });
+
+        // 3. 右端：「却下」ボタン
+        const dismissBtn = document.createElement("button");
+        dismissBtn.className = "admin-dismiss-btn";
+        dismissBtn.textContent = "却下";
+        dismissBtn.addEventListener("click", () => {
+          supabaseClient.from("reports").update({ status: "dismissed" }).eq("id", rep.id).then(() => {
+            loadReportsForAdmin();
+          });
+        });
+
+        btnRow.appendChild(resetExecBtn);
+        btnRow.appendChild(banExecBtn);
+        btnRow.appendChild(dismissBtn);
+        card.appendChild(btnRow);
+        adminReportList.appendChild(card);
+      });
+    });
 }
 function executeRemotePointReset(reportId, targetUid, targetName) {
 supabaseClient
@@ -2412,14 +2471,24 @@ function checkUserBanStatus() {
     });
 }
 
-// 対象ユーザーをアクセス禁止（BAN）にする関数（エラー表示付き）
-function executeUserBan(reportId, targetUid, targetName, reason) {
+// 対象ユーザーをアクセス禁止（BAN）にする関数（ユーザーID ＋ 端末指紋の両方をBAN登録！）
+async function executeUserBan(reportId, targetUid, targetName, reason) {
+  // 対象ユーザーの端末指紋を ranking テーブルから取得
+  const { data: targetRow } = await supabaseClient
+    .from("ranking")
+    .select("device_hash")
+    .eq("user_id", targetUid)
+    .maybeSingle();
+
+  const targetDeviceHash = targetRow ? targetRow.device_hash : null;
+
   const tasks = [
     supabaseClient.from("banned_users").upsert({
       user_id: targetUid,
       player_name: targetName,
       reason: reason || "繰り返しの違反行為",
-      banned_by: currentAdminLabel || "運営"
+      banned_by: currentAdminLabel || "運営",
+      device_hash: targetDeviceHash // ★ 端末指紋もBANリストへ登録！
     }),
     supabaseClient.from("ranking").update({ points: 0, is_banned: true }).eq("user_id", targetUid)
   ];
@@ -2428,30 +2497,45 @@ function executeUserBan(reportId, targetUid, targetName, reason) {
     tasks.push(supabaseClient.from("reports").update({ status: "banned" }).eq("id", reportId));
   }
 
-  Promise.all(tasks)
-    .then(results => {
-      // エラーが起きていないか確認
-      const firstError = results.find(r => r && r.error);
-      if (firstError) {
-        console.error("BAN保存エラー:", firstError.error);
-        alert("❌ アクセス禁止の登録に失敗しました：" + firstError.error.message);
-        return;
-      }
+  const results = await Promise.all(tasks);
+  const firstError = results.find(r => r && r.error);
+  if (firstError) {
+    alert("❌ アクセス禁止の登録に失敗しました：" + firstError.error.message);
+    return;
+  }
 
-      alert("🚫 「" + targetName + "」をアクセス禁止（BAN）にしました！");
-      if (typeof loadReportsForAdmin === "function") loadReportsForAdmin();
-      if (typeof loadBannedUsersForAdmin === "function") loadBannedUsersForAdmin();
+  alert("🚫 「" + targetName + "」をアクセス禁止（BAN）にしました！（端末ごとブロック完了）");
+  if (typeof loadReportsForAdmin === "function") loadReportsForAdmin();
+  if (typeof loadBannedUsersForAdmin === "function") loadBannedUsersForAdmin();
+}
 
-      // ★ もしテストで自分自身をBANした場合は、その場で即座に自分の画面も真っ暗にする
-      if (targetUid === getUserId()) {
-        lockSiteForever(reason || "運営によるアクセス禁止");
+// 自分がBANされているかチェック（user_id または device_hash のどちらかが一致したら即ロック！）
+function checkUserBanStatus() {
+  const uid = getUserId();
+  const myDeviceHash = getDeviceFingerprint();
+
+  supabaseClient
+    .from("banned_users")
+    .select("*")
+    .or("user_id.eq." + uid + ",device_hash.eq." + myDeviceHash)
+    .limit(1)
+    .then(({ data, error }) => {
+      if (error) return;
+
+      if (data && data.length > 0) {
+        lockSiteForever(data[0].reason);
+      } else {
+        const wasBanned = (localStorage.getItem("quizUserBannedFlag") === "true");
+        localStorage.removeItem("quizUserBannedFlag");
+        localStorage.removeItem("quizUserBanReason");
+        localStorage.removeItem("quizCheatStrikes");
+        if (wasBanned) {
+          alert("✅ 運営によってアクセス禁止（BAN）が解除されました！");
+          location.reload();
+        }
       }
     });
 }
-
-// ページを開いた瞬間にチェック ＋ 10秒ごとに自動監視（開いたままの人にも即反映）
-checkUserBanStatus();
-setInterval(checkUserBanStatus, 10000);
 
 // ==========================================
 // ★ 友達と勝負する！（4桁パスワード対戦システム）
