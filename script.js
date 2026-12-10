@@ -914,98 +914,137 @@ dailyBtn.textContent = "📅 デイリークイズ（1日1回限定）";
 // クラウド同期・グローバルランキング（Supabase版）
 // ==========================================
 function syncScoreToCloud() {
-if (isCheatDetected || checkImpossiblePoints()) return;
-const name = getPlayerName();
-if (!name) return;
-const uid = getUserId();
-const totalPoints = getPoints() + getUsedPoints();
+  if (isCheatDetected || checkImpossiblePoints()) return;
+  const name = getPlayerName();
+  if (!name) return;
+  const uid = getUserId();
+  const totalPoints = getPoints() + getUsedPoints();
+  const myAvatar = localStorage.getItem("quizUserAvatarUrl") || null;
+
   supabaseClient
     .from("ranking")
     .upsert({
       user_id: uid,
       name: name,
       points: totalPoints,
-      device_hash: getDeviceFingerprint(), // ★ 端末指紋も記録
+      avatar_url: myAvatar, // ★ プロフィールアイコンも消えないように同期
+      device_hash: getDeviceFingerprint(),
       updated_at: new Date().toISOString()
     })
-.then(({ error }) => {
-if (error) console.error("ランキング同期エラー:", error);
-});
-}
-rankingBtn.addEventListener("click", () => {
-syncScoreToCloud();
-rankingModal.classList.remove("hidden");
-renderGlobalRanking();
-});
-closeRankingBtn.addEventListener("click", () => rankingModal.classList.add("hidden"));
-function renderGlobalRanking() {
-rankingList.innerHTML = "ランキングを読み込み中...";
-const myUid = getUserId();
-supabaseClient
-.from("ranking")
-.select("*")
-.lt("points", IMPOSSIBLE_POINTS_LIMIT)
-.order("points", { ascending: false })
-.limit(50)
-.then(({ data, error }) => {
-rankingList.innerHTML = "";
-if (error) {
-console.error("ランキング取得エラー:", error);
-rankingList.innerHTML = "ランキングの読み込みに失敗しました。Supabase設定を確認してください。";
-return;
-}
-if (!data || data.length === 0) {
-rankingList.innerHTML = "まだランキングデータがありません";
-return;
-}
-data.forEach((player, rankIndex) => {
-const isMe = (player.user_id === myUid);
-const li = document.createElement("li");
-li.classList.add("ranking-item");
-if (isMe) li.classList.add("is-me");
-const rankNum = rankIndex + 1;
-let rankDisplay = rankNum + "位";
-if (rankNum === 1) rankDisplay = "🥇 1位";
-if (rankNum === 2) rankDisplay = "🥈 2位";
-if (rankNum === 3) rankDisplay = "🥉 3位";
-const rankSpan = document.createElement("span");
-rankSpan.className = "ranking-rank";
-rankSpan.textContent = rankDisplay;
-const nameSpan = document.createElement("span");
-nameSpan.className = "ranking-name";
-nameSpan.textContent = (player.name || "ゲスト") + (isMe ? "（あなた）" : "");
-const pointsSpan = document.createElement("span");
-pointsSpan.className = "ranking-points";
-pointsSpan.textContent = (player.points || 0) + " P";
-li.appendChild(rankSpan);
-li.appendChild(nameSpan);
-li.appendChild(pointsSpan);
-if (!isMe) {
-const isAlreadyFriend = cachedFriendIds.includes(player.user_id);
-const friendAddBtn = document.createElement("button");
-friendAddBtn.className = "friend-mini-btn";
-if (isAlreadyFriend) {
-friendAddBtn.textContent = "🤝 フレンド済";
-friendAddBtn.disabled = true;
-} else {
-friendAddBtn.textContent = "🤝 フレンドになる";
-friendAddBtn.addEventListener("click", () => {
-sendFriendRequest(player.user_id, player.name || "ゲスト", friendAddBtn);
-});
-}
-li.appendChild(friendAddBtn);
-const repBtn = document.createElement("button");
-repBtn.className = "report-mini-btn";
-repBtn.textContent = "🚨 通報";
-repBtn.addEventListener("click", () => {
-openReportModal(player.user_id, player.name || "ゲスト", player.points || 0);
-});
-li.appendChild(repBtn);
+    .then(({ error }) => {
+      if (error) console.error("ランキング同期エラー:", error);
+    });
 }
 
-rankingList.appendChild(li);
+rankingBtn.addEventListener("click", () => {
+  syncScoreToCloud();
+  rankingModal.classList.remove("hidden");
+  renderGlobalRanking();
 });
-});
+
+closeRankingBtn.addEventListener("click", () => rankingModal.classList.add("hidden"));
+
+function renderGlobalRanking() {
+  rankingList.innerHTML = "ランキングを読み込み中...";
+  const myUid = getUserId();
+
+  // 初期アイコン（未設定時の人型プレースホルダー）
+  const fallbackAvatar = (typeof DEFAULT_USER_AVATAR !== "undefined")
+    ? DEFAULT_USER_AVATAR
+    : "data:image/svg+xml;utf8," + encodeURIComponent(
+        '<svg xmlns="http://w3.org" viewBox="0 0 64 64">' +
+          '<rect width="64" height="64" rx="32" fill="#e2e8f0"/>' +
+          '<circle cx="32" cy="24" r="12" fill="#94a3b8"/>' +
+          '<path d="M12 56c0-11 9-18 20-18s20 7 20 18" fill="#94a3b8"/>' +
+        '</svg>'
+      );
+
+  supabaseClient
+    .from("ranking")
+    .select("*")
+    .lt("points", IMPOSSIBLE_POINTS_LIMIT)
+    .order("points", { ascending: false })
+    .limit(50)
+    .then(({ data, error }) => {
+      rankingList.innerHTML = "";
+      if (error) {
+        console.error("ランキング取得エラー:", error);
+        rankingList.innerHTML = "ランキングの読み込みに失敗しました。Supabase設定を確認してください。";
+        return;
+      }
+      if (!data || data.length === 0) {
+        rankingList.innerHTML = "まだランキングデータがありません";
+        return;
+      }
+
+      data.forEach((player, rankIndex) => {
+        const isMe = (player.user_id === myUid);
+        const li = document.createElement("li");
+        li.classList.add("ranking-item");
+        if (isMe) li.classList.add("is-me");
+
+        const rankNum = rankIndex + 1;
+        let rankDisplay = rankNum + "位";
+        if (rankNum === 1) rankDisplay = "🥇 1位";
+        if (rankNum === 2) rankDisplay = "🥈 2位";
+        if (rankNum === 3) rankDisplay = "🥉 3位";
+
+        const rankSpan = document.createElement("span");
+        rankSpan.className = "ranking-rank";
+        rankSpan.textContent = rankDisplay;
+
+        // ★ プロフィールアイコン（未設定時は初期アイコンを表示）
+        const avatarImg = document.createElement("img");
+        avatarImg.className = "ranking-avatar";
+        avatarImg.alt = "アイコン";
+        const myLocalAvatar = isMe ? localStorage.getItem("quizUserAvatarUrl") : null;
+        avatarImg.src = myLocalAvatar || player.avatar_url || fallbackAvatar;
+        avatarImg.onerror = () => {
+          avatarImg.src = fallbackAvatar;
+        };
+        avatarImg.style.cssText =
+          "width: 30px; height: 30px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; flex-shrink: 0; border: 1px solid #cbd5e1; background: #f1f5f9;";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "ranking-name";
+        nameSpan.textContent = (player.name || "ゲスト") + (isMe ? "（あなた）" : "");
+
+        const pointsSpan = document.createElement("span");
+        pointsSpan.className = "ranking-points";
+        pointsSpan.textContent = (player.points || 0) + " P";
+
+        li.appendChild(rankSpan);
+        li.appendChild(avatarImg); // ★ 名前のすぐ左にアイコンを配置
+        li.appendChild(nameSpan);
+        li.appendChild(pointsSpan);
+
+        if (!isMe) {
+          const isAlreadyFriend = cachedFriendIds.includes(player.user_id);
+          const friendAddBtn = document.createElement("button");
+          friendAddBtn.className = "friend-mini-btn";
+          if (isAlreadyFriend) {
+            friendAddBtn.textContent = "🤝 フレンド済";
+            friendAddBtn.disabled = true;
+          } else {
+            friendAddBtn.textContent = "🤝 フレンドになる";
+            friendAddBtn.addEventListener("click", () => {
+              sendFriendRequest(player.user_id, player.name || "ゲスト", friendAddBtn);
+            });
+          }
+          li.appendChild(friendAddBtn);
+
+          const repBtn = document.createElement("button");
+          repBtn.className = "report-mini-btn";
+          repBtn.textContent = "🚨 通報";
+          repBtn.addEventListener("click", () => {
+            openReportModal(player.user_id, player.name || "ゲスト", player.points || 0);
+          });
+          li.appendChild(repBtn);
+        }
+
+        rankingList.appendChild(li);
+      });
+    });
 }
 // ==========================================
 // ポイント両替モーダル
@@ -3360,3 +3399,206 @@ beginBattleQuiz = function(room) {
   }
   updateBattleScoreboardUI();
 };
+
+// ==========================================
+// ★ プロフィール設定（アイコン変更）＆ ランキングアイコン表示機能
+// ==========================================
+
+// 初期アイコン（画像未設定時に表示するシンプルな人型SVGデータ）
+const DEFAULT_USER_AVATAR =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://w3.org" viewBox="0 0 64 64">' +
+      '<rect width="64" height="64" rx="32" fill="#e2e8f0"/>' +
+      '<circle cx="32" cy="24" r="12" fill="#94a3b8"/>' +
+      '<path d="M12 56c0-11 9-18 20-18s20 7 20 18" fill="#94a3b8"/>' +
+    '</svg>'
+  );
+
+// 自分の現在のアイコンURLを取得
+function getMyAvatarUrl() {
+  return localStorage.getItem("quizUserAvatarUrl") || DEFAULT_USER_AVATAR;
+}
+
+// 選んだ画像を 96x96px の軽量JPEG にリサイズ・圧縮する関数
+function resizeImageToAvatarDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 96;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+
+        // 中央を正方形に切り抜いて描画
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// プロフィールモーダルを作成して開く関数
+function openProfileSettingsModal() {
+  let modal = document.getElementById("user-profile-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "user-profile-modal";
+    modal.style.cssText =
+      "position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:9999; padding:16px;";
+    modal.innerHTML = `
+      <div style="background:#fff; border-radius:14px; padding:22px; max-width:360px; width:100%; text-align:center; box-shadow:0 8px 24px rgba(0,0,0,0.2);">
+        <h3 style="margin-top:0; margin-bottom:14px;">👤 プロフィール設定</h3>
+        <img id="profile-avatar-preview" src="${getMyAvatarUrl()}" alt="アイコン"
+          style="width:88px; height:88px; border-radius:50%; object-fit:cover; border:3px solid #007bff; margin-bottom:10px; background:#f1f5f9;">
+        <div style="font-weight:bold; font-size:16px; margin-bottom:14px;" id="profile-player-name-label"></div>
+
+        <label style="display:inline-block; background:#007bff; color:#fff; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px; font-weight:bold; margin-bottom:8px;">
+          📷 画像を選択する
+          <input type="file" id="profile-avatar-file-input" accept="image/*" style="display:none;">
+        </label>
+        <br>
+        <button type="button" id="profile-avatar-reset-btn"
+          style="background:#6c757d; color:#fff; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px; margin-bottom:14px;">
+          初期アイコンに戻す
+        </button>
+
+        <div style="display:flex; gap:8px; justify-content:center; margin-top:6px;">
+          <button type="button" id="profile-save-btn"
+            style="flex:1; background:#28a745; color:#fff; border:none; padding:10px; border-radius:8px; font-weight:bold; cursor:pointer;">
+            保存する
+          </button>
+          <button type="button" id="profile-close-btn"
+            style="flex:1; background:#e2e8f0; color:#333; border:none; padding:10px; border-radius:8px; font-weight:bold; cursor:pointer;">
+            閉じる
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    let pendingAvatarData = null;
+    const fileInput = document.getElementById("profile-avatar-file-input");
+    const previewImg = document.getElementById("profile-avatar-preview");
+    const resetBtn = document.getElementById("profile-avatar-reset-btn");
+    const saveBtn = document.getElementById("profile-save-btn");
+    const closeBtn = document.getElementById("profile-close-btn");
+
+    // 画像ファイルを選んだときのプレビュー処理
+    fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        pendingAvatarData = await resizeImageToAvatarDataUrl(file);
+        previewImg.src = pendingAvatarData;
+      } catch (err) {
+        alert("画像の読み込みに失敗しました。別の画像をお試しください。");
+      }
+    });
+
+    // 初期アイコンに戻すボタン
+    resetBtn.addEventListener("click", () => {
+      pendingAvatarData = "";
+      previewImg.src = DEFAULT_USER_AVATAR;
+    });
+
+    // 保存するボタン（localStorage ＆ Supabase の ranking テーブルに保存）
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "保存中...";
+
+      if (pendingAvatarData !== null) {
+        if (pendingAvatarData === "") {
+          localStorage.removeItem("quizUserAvatarUrl");
+        } else {
+          localStorage.setItem("quizUserAvatarUrl", pendingAvatarData);
+        }
+      }
+
+      const avatarToSave = localStorage.getItem("quizUserAvatarUrl") || null;
+      const uid = getUserId();
+
+      const { error } = await supabaseClient
+        .from("ranking")
+        .update({ avatar_url: avatarToSave })
+        .eq("user_id", uid);
+
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存する";
+
+      if (error) {
+        alert("保存エラー：" + error.message);
+        return;
+      }
+
+      alert("✅ プロフィールアイコンを保存しました！");
+      modal.style.display = "none";
+      if (typeof loadRanking === "function") loadRanking();
+    });
+
+    closeBtn.addEventListener("click", () => {
+      modal.style.display = "none";
+    });
+  }
+
+  // 開くたびに最新の名前とアイコンを反映
+  const nameLabel = document.getElementById("profile-player-name-label");
+  if (nameLabel) {
+    nameLabel.textContent = (typeof getPlayerName === "function" ? getPlayerName() : "") || "ゲスト";
+  }
+  const preview = document.getElementById("profile-avatar-preview");
+  if (preview) {
+    preview.src = getMyAvatarUrl();
+  }
+  modal.style.display = "flex";
+}
+
+// 「・・・」メニュー内に「👤 プロフィール」ボタンを自動追加する関数
+(function injectProfileButtonIntoMoreMenu() {
+  // 「・・・」メニュー内のボタン群（お知らせ・お問い合わせなどが入っている箱）を探す
+  const candidateContainers = [
+    document.getElementById("more-menu-modal"),
+    document.getElementById("moreModal"),
+    document.getElementById("menu-modal"),
+    document.getElementById("extra-menu-modal")
+  ].filter(Boolean);
+
+  // IDが違っても「お知らせ」または「お問い合わせ」ボタンの親要素から自動検出
+  let targetParent = null;
+  const allButtons = Array.from(document.querySelectorAll("button"));
+  const refBtn = allButtons.find(
+    (b) => b.textContent.includes("お知らせ") || b.textContent.includes("お問い合わせ") || b.textContent.includes("実績")
+  );
+  if (refBtn && refBtn.parentElement) {
+    targetParent = refBtn.parentElement;
+  } else if (candidateContainers[0]) {
+    targetParent = candidateContainers[0].querySelector("div") || candidateContainers[0];
+  }
+
+  if (targetParent && !document.getElementById("open-profile-menu-btn")) {
+    const profileBtn = document.createElement("button");
+    profileBtn.id = "open-profile-menu-btn";
+    profileBtn.type = "button";
+    profileBtn.className = refBtn ? refBtn.className : "btn";
+    profileBtn.style.cssText = "margin-bottom: 8px; background-color: #17a2b8; color: #fff; font-weight: bold;";
+    profileBtn.textContent = "👤 プロフィール（アイコン設定）";
+    profileBtn.onclick = () => {
+      // 開いている「・・・」モーダルがあれば閉じる
+      const parentModal = targetParent.closest("[id*='modal'], [class*='modal']");
+      if (parentModal) parentModal.classList.add("hidden");
+      openProfileSettingsModal();
+    };
+    targetParent.insertBefore(profileBtn, targetParent.firstChild);
+  }
+})();
