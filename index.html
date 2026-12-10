@@ -490,12 +490,12 @@
           </select>
         </div>
 
-        <div style="margin-bottom: 10px;">
-  <label for="battleMaxPlayers" style="font-weight:bold;">対戦人数：</label>
-  <select id="battleMaxPlayers" style="padding: 6px 10px; border-radius: 6px;">
-    <option value="2">2人対戦（勝ち / 負け）</option>
-    <option value="3">3人対戦（1位:+5P / 2位:+3P / 3位:-3P）</option>
-    <option value="4" selected>4人対戦（1位:+5P / 2位:+3P / 3位:-1P / 4位:-5P）</option>
+<div style="margin: 12px 0; text-align: left;">
+  <label for="battle-max-players-select" style="font-weight: bold; display: block; margin-bottom: 4px;">👥 対戦人数：</label>
+  <select id="battle-max-players-select" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #ccc; font-size: 15px;">
+    <option value="2">2人対戦（勝ち：+3P / 負け：-3P）</option>
+    <option value="3" selected>3人対戦（1位：+5P / 2位：+3P / 3位：-3P）</option>
+    <option value="4">4人対戦（1位：+5P / 2位：+3P / 3位：-1P / 4位:-5P）</option>
   </select>
 </div>
         <button id="confirm-create-room-btn" class="btn" style="background-color: #28a745; font-weight: bold;">パスワードを発行して部屋を作る</button>

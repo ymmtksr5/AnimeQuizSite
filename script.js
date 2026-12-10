@@ -2696,7 +2696,8 @@ if (confirmCreateRoomBtn) {
     confirmCreateRoomBtn.textContent = "部屋を作成中...";
 
 // 対戦人数（2〜4人）を取得
-    const maxPlayersEl = document.getElementById("battleMaxPlayersSelect");
+// 書き換え後（ハイフン版のIDに合わせる）：
+const maxPlayersEl = document.getElementById("battle-max-players-select");
     const selectedMaxPlayers = maxPlayersEl ? (parseInt(maxPlayersEl.value, 10) || 2) : 2;
 
     const { error } = await supabaseClient.from("battle_rooms").upsert({
