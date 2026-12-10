@@ -3339,3 +3339,23 @@ if (typeof checkUserBanStatus === "function") {
   checkUserBanStatus();
   setInterval(checkUserBanStatus, 5000);
 }
+
+// ==========================================
+// ★ 3人・4人対戦のロビー表示＆スコアバー完全修正パッチ
+// ==========================================
+
+// 対戦開始直後に全員のリストを取得して即座に 1P(あなた)0pt 2P(...)0pt 3P(...)0pt を描画
+const _origBeginBattleQuiz = beginBattleQuiz;
+beginBattleQuiz = function(room) {
+  _origBeginBattleQuiz(room);
+  window.latestBattlePlayers = getBattleRoomPlayers(room);
+  // もし HTML 側に「vs」の span が残っていたら消す
+  if (battleScoreboard) {
+    battleScoreboard.querySelectorAll("span").forEach(sp => {
+      if (sp.id !== "battleMyStatus" && sp.textContent.includes("vs")) {
+        sp.remove();
+      }
+    });
+  }
+  updateBattleScoreboardUI();
+};
