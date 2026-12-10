@@ -87,12 +87,10 @@
         <div id="timer-bar" class="timer-bar"></div>
       </div>
 
-      <!-- 友達対戦中だけ表示されるスコアバー -->
-      <div id="battle-scoreboard" class="battle-scoreboard hidden">
-        <span id="battle-my-status">自分：0点</span>
-        <span style="font-weight:bold; color:#dc3545;">VS</span>
-        <span id="battle-opp-status">相手：0点</span>
-      </div>
+ <div id="battleScoreboard" class="hidden" style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px; font-weight:bold; padding:8px; background:#f8f9fa; border-radius:8px; margin-bottom:10px;">
+  <span id="battleMyStatus">1P(あなた)0pt</span>
+  <span id="battleOppStatus"></span>
+</div>
 
       <!-- ★ この行が1つだけになっているか確認！ -->
       <div id="question-progress" class="question-progress">第 1 / 10 問</div>
@@ -492,6 +490,14 @@
           </select>
         </div>
 
+        <div style="margin-bottom: 10px;">
+  <label for="battleMaxPlayers" style="font-weight:bold;">対戦人数：</label>
+  <select id="battleMaxPlayers" style="padding: 6px 10px; border-radius: 6px;">
+    <option value="2">2人対戦（勝ち / 負け）</option>
+    <option value="3">3人対戦（1位:+5P / 2位:+3P / 3位:-3P）</option>
+    <option value="4" selected>4人対戦（1位:+5P / 2位:+3P / 3位:-1P / 4位:-5P）</option>
+  </select>
+</div>
         <button id="confirm-create-room-btn" class="btn" style="background-color: #28a745; font-weight: bold;">パスワードを発行して部屋を作る</button>
         <button id="back-battle-from-create" class="btn back-btn" style="margin-top: 8px;">戻る</button>
       </div>
