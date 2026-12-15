@@ -47,15 +47,21 @@
       <!-- ★ 友達対戦ボタンを追加 -->
       <button id="battle-menu-btn" class="btn battle-btn">⚔️ 友達と勝負する！</button>
        
-      <button id="daily-btn" class="btn daily-btn">📅 デイリークイズ（1日1回限定）</button>
-      <button id="quest-btn" class="btn quest-btn">🎯 デイリークエスト（毎日更新）</button>
+<div style="display: flex; gap: 10px; width: 100%; margin: 8px 0;">
+  <!-- 元の class（例: class="btn daily-btn"）に戻す -->
+  <button id="daily-btn" class="btn daily-btn" style="flex: 1; margin: 0;">📅 デイリークイズ</button>
+
+  <!-- 元の class（例: class="btn quest-btn"）に戻す -->
+  <button id="quest-btn" class="btn quest-btn" style="flex: 1; margin: 0;">📜 デイリークエスト</button>
+</div>
 
       <div class="menu-row">
         <button id="shop-btn" class="btn shop-btn">🛒 ショップ</button>
+        <button id="ranking-btn" class="btn ranking-btn">👑 ランキング</button>
         <button id="skin-btn" class="btn skin-btn">🎨 スキン</button>
       </div>
 
-        <button id="ranking-btn" class="btn ranking-btn">👑 ランキングを見る</button>
+        
       <!-- ★ フレンドリストボタンを追加 -->
       <button id="friends-btn" class="btn friends-btn">👥 フレンドリスト</button>
       <!-- ↑ ここまででホーム画面は終わり！スッキリします -->

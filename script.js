@@ -23,13 +23,13 @@ let minuteTimeLeft = 60;
 
 // ★ セキュリティ・復元・管理者設定
 const IMPOSSIBLE_POINTS_LIMIT = 100000; // 10万P以上はチートとみなす
-const SAFE_ALLOWANCE_LIMIT = 1000;      // 1,000P以下は誤作動防止で自動許可
+const SAFE_ALLOWANCE_LIMIT = 8000;      // 1,000P以下は誤作動防止で自動許可
 const SECRET_RESTORE_CODE = "RESTORE-7749"; // 誤作動時の復元コード
 // ★ 運営管理者リスト（ここに追加したメンバーだけが管理画面に入れます）
 const ADMIN_ACCOUNTS = [
-  { id: "owner",  pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "開発者（オーナー）" },
-  { id: "sub1",   pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "運営スタッフ1" },
-  { id: "sub2",   pass: "ADMIN-2026-ONLY-DEVS-c00l-lolXD", label: "運営スタッフ2" }
+  { id: "owner",  pass: "THIS-IS-FAKE-ADMIN-CODE-LOL", label: "開発者（オーナー）" },
+  { id: "sub1",   pass: "THIS-IS-NOT-AVAILABLE-CODE-XD", label: "運営スタッフ1" },
+  { id: "sub2",   pass: "YOU-CANT-USE-THIS", label: "運営スタッフ2" }
 ];
 let currentAdminLabel = "ADMIN-2026-ONLY-DEVS-c00l-lolXD";
 let isCheatDetected = false;
@@ -39,8 +39,18 @@ const LOGIN_BONUS_REWARDS =[1,3,5,7,10,15,20];
 let pendingLoginBonus = null;
 
 // ★ アップデート情報（更新時はバージョンと一番上の内容を変えるだけ）
-const CURRENT_APP_VERSION = "1.6";
+const CURRENT_APP_VERSION = "1.7";
 const UPDATE_LOGS = [
+  {
+    version: "v1.7",
+    date: "2026年12月15日",
+    title: "クリスマスイベント・バトル・チート対策アップデート！",
+    details: [
+      "🎁 クリスマス限定のスキンを追加しました！",
+      "⚔️ バトルで友達と戦うことができる機能を正式にリリースしました！",
+      "🛡 localStorageから不正にデータを書き換えることをできなくしました！",
+    ]
+  },
   {
     version: "v1.6",
     date: "2026年12月4日",
@@ -51,15 +61,6 @@ const UPDATE_LOGS = [
       "🚨 不正行為を報告できる「通報機能」と誤作動時の「データ復元」を追加しました！",
       "🎯 毎日3つ更新される「デイリークエスト（全10種）」と効果音を追加しました！"
     ]
-  },
-  {
-    version: "v1.5",
-    date: "2026年12月1日",
-    title: "難易度選択・ショップ・スキン着せ替え追加！",
-    details: [
-      "🌱 簡単(15秒)・普通(10秒)・難しい(5秒)・マスター(3秒)の難易度選択を追加しました。",
-      "🛒 貯めたポイントで背景を買える「ショップ」と「スキン着せ替え」を追加しました。"
-    ]
   }
 ];
 
@@ -67,10 +68,10 @@ const UPDATE_LOGS = [
 // ★ 使用済みポイントの累計に応じたランク・称号リスト
 const RANK_TIERS = [
   { requiredUsed: 0,   icon: "🌱", rankName: "ビギナー",   title: "芽生えのチャレンジャー" },
-  { requiredUsed: 20,  icon: "🥉", rankName: "ブロンズ",   title: "コツコツ両替マスター" },
+  { requiredUsed: 30,  icon: "🥉", rankName: "ブロンズ",   title: "コツコツ両替マスター" },
   { requiredUsed: 50,  icon: "🥈", rankName: "シルバー",   title: "知恵のコレクター" },
   { requiredUsed: 100,  icon: "🥇", rankName: "ゴールド",   title: "クイズ賢者" },
-  { requiredUsed: 300, icon: "👑", rankName: "レジェンド", title: "伝説のクイズ王" },
+  { requiredUsed: 500, icon: "👑", rankName: "レジェンド", title: "伝説のクイズ王" },
   { requiredUsed: 1000, icon: "🌟", rankName: "アルティメット", title: "究極のクイズ王" }
 ];
 
@@ -1194,7 +1195,7 @@ function getTodayReshuffleCount() {
 // ★ 次のリシャッフルに必要なポイント数を計算（最初は3P、以降+3Pずつ増加）
 function getNextReshuffleCost() {
   const count = getTodayReshuffleCount();
-  return 3 + (count * 3); // 0回目→3P, 1回目→6P, 2回目→9P...
+  return 10 + (count * 10); // 0回目→3P, 1回目→6P, 2回目→9P...
 }
 
 // ★ リシャッフルボタンの表示と有効/無効を更新する関数
@@ -3602,3 +3603,413 @@ function openProfileSettingsModal() {
     targetParent.insertBefore(profileBtn, targetParent.firstChild);
   }
 })();
+
+// ==========================================
+// ★ 1. 全 localStorage データの Supabase 完全クラウド同期システム
+// ==========================================
+
+// クラウド保存の対象にするキーの判定（不正フラグや一時タイマー以外をすべて保存）
+function isSyncableSaveKey(key) {
+  if (!key || typeof key !== "string") return false;
+  const excludeKeys = ["quizUserBannedFlag", "quizUserBanReason", "quizPendingDisconnectPenalty"];
+  if (excludeKeys.includes(key)) return false;
+  return key.startsWith("quiz") || key.includes("Background") || key.includes("Quest") || key.includes("Ach");
+}
+
+// 現在の localStorage の全セーブデータをまとめてオブジェクト化
+function collectAllLocalSaveData() {
+  const payload = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (isSyncableSaveKey(k)) {
+      payload[k] = localStorage.getItem(k);
+    }
+  }
+  return payload;
+}
+
+// Supabase（user_save_data）へ全データを保存する（連続呼び出しをまとめて負荷軽減）
+let cloudSaveDebounceTimer = null;
+function saveAllDataToSupabase() {
+  if (typeof supabaseClient === "undefined" || typeof getUserId !== "function") return;
+  const uid = getUserId();
+  if (!uid) return;
+
+  clearTimeout(cloudSaveDebounceTimer);
+  cloudSaveDebounceTimer = setTimeout(async () => {
+    const payload = collectAllLocalSaveData();
+    const pName = (typeof getPlayerName === "function" ? getPlayerName() : "") || localStorage.getItem("quizPlayerName") || "";
+
+    const { error } = await supabaseClient
+      .from("user_save_data")
+      .upsert({
+        user_id: uid,
+        player_name: pName,
+        save_payload: payload,
+        updated_at: new Date().toISOString()
+      });
+
+    if (error) {
+      console.error("クラウド全データ保存エラー:", error);
+    }
+  }, 800);
+}
+
+// 起動時に Supabase から全データを復元する
+async function restoreAllDataFromSupabase() {
+  if (typeof supabaseClient === "undefined" || typeof getUserId !== "function") return;
+  const uid = getUserId();
+  if (!uid) return;
+
+  const { data, error } = await supabaseClient
+    .from("user_save_data")
+    .select("save_payload")
+    .eq("user_id", uid)
+    .maybeSingle();
+
+  if (error || !data || !data.save_payload) return;
+
+  const payload = data.save_payload;
+  let updatedAny = false;
+
+  Object.keys(payload).forEach((k) => {
+    if (isSyncableSaveKey(k) && payload[k] !== null && payload[k] !== undefined) {
+      if (localStorage.getItem(k) !== String(payload[k])) {
+        _rawLocalStorageSetItem.call(localStorage, k, String(payload[k]));
+        updatedAny = true;
+      }
+    }
+  });
+
+  if (updatedAny) {
+    if (typeof updatePointsDisplay === "function") updatePointsDisplay();
+    if (typeof applySavedBackground === "function") applySavedBackground();
+    if (typeof renderShopItems === "function") renderShopItems();
+  }
+}
+
+// localStorage.setItem / removeItem をフックして、値が変わるたびに自動で Supabase へ送信
+const _rawLocalStorageSetItem = localStorage.setItem;
+const _rawLocalStorageRemoveItem = localStorage.removeItem;
+
+localStorage.setItem = function (key, value) {
+  _rawLocalStorageSetItem.apply(this, arguments);
+  if (isSyncableSaveKey(key)) {
+    saveAllDataToSupabase();
+  }
+};
+
+localStorage.removeItem = function (key) {
+  _rawLocalStorageRemoveItem.apply(this, arguments);
+  if (isSyncableSaveKey(key)) {
+    saveAllDataToSupabase();
+  }
+};
+
+// 起動時に復元 ＋ 今のローカルデータも初回同期
+restoreAllDataFromSupabase().then(() => {
+  saveAllDataToSupabase();
+});
+
+// ==========================================
+// ★ 2. 期間限定背景システム（閉じるボタンの上に配置 ＆ スキン画面インベントリ統合）
+// ==========================================
+
+const LIMITED_BACKGROUND_ARCHIVE = {
+  "limited_winter_aurora_2026": {
+    id: "limited_winter_aurora_2026",
+    name: "❄️【期間限定】冬のオーロラ夜空",
+    price: 50,
+    cssBackground: "linear-gradient(135deg, #0f2027 0%, #203a43 45%, #2c5364 75%, #1abc9c 100%)",
+    isLimited: true,
+    isCurrentlyOnSale: true // ★ 販売終了にしたいときはここを false にするだけ！
+  },
+  "limited_sakura_night_2026": {
+    id: "limited_sakura_night_2026",
+    name: "🌸【期間限定】夜桜ライトアップ",
+    price: 333,
+    cssBackground: "linear-gradient(135deg, #1a103c 0%, #4a154b 50%, #ff758c 100%)",
+    isLimited: true,
+    isCurrentlyOnSale: true
+  }
+};
+
+function getOwnedLimitedBackgroundIds() {
+  try {
+    const raw = localStorage.getItem("quizOwnedLimitedBgs");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function buyLimitedBackground(bgId) {
+  const item = LIMITED_BACKGROUND_ARCHIVE[bgId];
+  if (!item) return;
+
+  const owned = getOwnedLimitedBackgroundIds();
+  if (owned.includes(bgId)) {
+    equipLimitedBackground(bgId);
+    return;
+  }
+
+  const currentPts = (typeof getPoints === "function") ? getPoints() : 0;
+  if (currentPts < item.price) {
+    alert("❌ ポイントが足りません！（必要：" + item.price + " P）");
+    return;
+  }
+
+  if (!confirm("「" + item.name + "」を " + item.price + " P で購入しますか？\n（※期間限定品のため、販売終了後もスキン画面からいつでも装備できます）")) {
+    return;
+  }
+
+  if (typeof savePointsSecurely === "function" && typeof getUsedPoints === "function") {
+    savePointsSecurely(currentPts - item.price, getUsedPoints() + item.price, false);
+    if (typeof updatePointsDisplay === "function") updatePointsDisplay();
+    if (typeof syncScoreToCloud === "function") syncScoreToCloud();
+  }
+
+  owned.push(bgId);
+  localStorage.setItem("quizOwnedLimitedBgs", JSON.stringify(owned));
+  equipLimitedBackground(bgId);
+  alert("🎉 「" + item.name + "」を購入して装備しました！\n販売終了後も「スキン」画面からいつでも変更できます。");
+  renderLimitedShopSection();
+  renderLimitedSkinInventory();
+}
+
+// 期間限定背景を画面全体（html と body のみ）へ適用し、内側のカード枠は元のまま保つ
+function applyLimitedCssToScreen(cssBg) {
+  document.documentElement.style.setProperty("background", cssBg, "important");
+  document.documentElement.style.setProperty("background-attachment", "fixed", "important");
+  document.body.className = "";
+  document.body.style.setProperty("background", cssBg, "important");
+  document.body.style.setProperty("background-attachment", "fixed", "important");
+}
+
+// 期間限定背景を解除するヘルパー
+function clearLimitedCssFromScreen() {
+  document.documentElement.style.removeProperty("background");
+  document.documentElement.style.removeProperty("background-attachment");
+  document.body.style.removeProperty("background");
+  document.body.style.removeProperty("background-attachment");
+}
+
+// 期間限定背景を適用
+function equipLimitedBackground(bgId) {
+  const item = LIMITED_BACKGROUND_ARCHIVE[bgId];
+  if (!item) return;
+
+  // 1. 通常背景の選択データがあれば解除
+  Object.keys(localStorage).forEach(function (k) {
+    if (
+      k !== "quizEquippedLimitedBg" &&
+      k !== "quizOwnedLimitedBgs" &&
+      (k.toLowerCase().includes("skin") || k.toLowerCase().includes("bg") || k.toLowerCase().includes("theme"))
+    ) {
+      localStorage.removeItem(k);
+    }
+  });
+
+  // 2. 期間限定背景を保存＆画面全体へ適用
+  localStorage.setItem("quizEquippedLimitedBg", bgId);
+  applyLimitedCssToScreen(item.cssBackground);
+
+  renderLimitedShopSection();
+  renderLimitedSkinInventory();
+}
+
+// 期間限定背景を解除
+function unequipLimitedBackground() {
+  localStorage.removeItem("quizEquippedLimitedBg");
+  clearLimitedCssFromScreen();
+  if (typeof applySavedBackground === "function") applySavedBackground();
+  renderLimitedShopSection();
+  renderLimitedSkinInventory();
+}
+
+// 起動時に装備中の期間限定背景を自動適用
+(function applyEquippedLimitedBackgroundOnLoad() {
+  const equippedId = localStorage.getItem("quizEquippedLimitedBg");
+  if (equippedId && LIMITED_BACKGROUND_ARCHIVE[equippedId]) {
+    applyLimitedCssToScreen(LIMITED_BACKGROUND_ARCHIVE[equippedId].cssBackground);
+  }
+})();
+
+// 通常のスキン（背景）ボタンを押したときだけ期間限定背景を解除する（限定ボタン自体は除外）
+document.addEventListener("click", function (e) {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const oc = btn.getAttribute("onclick") || "";
+  if (
+    oc.includes("LimitedBackground") ||
+    btn.closest("#limited-skin-inventory-section") ||
+    btn.closest("#limited-bg-section")
+  ) {
+    return;
+  }
+
+  const txt = btn.textContent || "";
+  if (txt.includes("装備") || txt.includes("適用") || txt.includes("変更") || txt.includes("デフォルト")) {
+    if (localStorage.getItem("quizEquippedLimitedBg")) {
+      localStorage.removeItem("quizEquippedLimitedBg");
+      clearLimitedCssFromScreen();
+      setTimeout(renderLimitedSkinInventory, 50);
+    }
+  }
+});
+
+// 1. ショップ画面：「閉じる」ボタンのすぐ上に「⏳ 期間限定ショップ」だけを配置
+function renderLimitedShopSection() {
+  const shopModal =
+    document.getElementById("shop-modal") ||
+    document.getElementById("shopModal") ||
+    Array.from(document.querySelectorAll("[id*='shop'], [class*='shop']")).find(function (el) {
+      return el.querySelector("button");
+    });
+
+  if (!shopModal) return;
+
+  const innerBox = shopModal.querySelector(".modal-content") || shopModal.firstElementChild || shopModal;
+
+  // ショップ内の「閉じる」ボタンを探す
+  const closeBtn = Array.from(innerBox.querySelectorAll("button")).find(function (btn) {
+    const txt = (btn.textContent || "").trim();
+    const idStr = (btn.id || "").toLowerCase();
+    return txt.includes("閉じる") || idStr.includes("close");
+  });
+
+  let container = document.getElementById("limited-bg-section");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "limited-bg-section";
+    container.style.cssText =
+      "margin: 14px 0; padding: 14px; border: 2px solid #f59e0b; border-radius: 12px; background: #fffbeb; text-align: left;";
+  }
+
+  // 「閉じる」ボタンがあればそのすぐ上に挿入（なければ末尾に挿入）
+  if (closeBtn && closeBtn.parentElement) {
+    closeBtn.parentElement.insertBefore(container, closeBtn);
+  } else {
+    innerBox.appendChild(container);
+  }
+
+  const ownedIds = getOwnedLimitedBackgroundIds();
+  const onSaleItems = Object.values(LIMITED_BACKGROUND_ARCHIVE).filter(function (item) {
+    return item.isCurrentlyOnSale;
+  });
+
+  let saleHtml = "";
+  if (onSaleItems.length > 0) {
+    saleHtml = onSaleItems.map(function (item) {
+      const isOwned = ownedIds.includes(item.id);
+      const btnBg = isOwned ? "#6c757d" : "#f59e0b";
+      const btnText = isOwned ? "購入済み" : "購入する";
+      return (
+        '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; margin-bottom:6px; background:#fff; border-radius:8px; border:1px solid #fde68a;">' +
+          '<div style="display:flex; align-items:center; gap:8px;">' +
+            '<span style="width:28px; height:28px; border-radius:6px; background:' + item.cssBackground + '; display:inline-block; border:1px solid #ccc; flex-shrink:0;"></span>' +
+            '<div>' +
+              '<div style="font-weight:bold; font-size:13px;">' + item.name + '</div>' +
+              '<div style="font-size:12px; color:#b45309;">' + item.price + ' P</div>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" onclick="buyLimitedBackground(\'' + item.id + '\')" ' +
+            'style="padding:6px 10px; border:none; border-radius:6px; font-weight:bold; font-size:12px; cursor:pointer; background:' + btnBg + '; color:#fff;">' +
+            btnText +
+          '</button>' +
+        '</div>'
+      );
+    }).join("");
+  } else {
+    saleHtml = '<div style="font-size:12px; color:#666;">現在販売中の期間限定背景はありません。</div>';
+  }
+
+  container.innerHTML =
+    '<h4 style="margin:0 0 8px 0; color:#b45309; font-size:14px;">⏳ 期間限定ショップ</h4>' +
+    saleHtml;
+}
+
+// 2. スキン（着せ替え）画面内に所持中の期間限定背景を表示（販売終了後も永続保持）
+function renderLimitedSkinInventory() {
+  const skinModal =
+    document.getElementById("skin-modal") ||
+    document.getElementById("skinModal") ||
+    Array.from(document.querySelectorAll("[id*='skin'], [class*='skin']")).find(function (el) {
+      return el.querySelector("button") && (el.textContent || "").includes("スキン");
+    });
+
+  if (!skinModal) return;
+
+  const innerBox = skinModal.querySelector(".modal-content") || skinModal.firstElementChild || skinModal;
+
+  const closeBtn = Array.from(innerBox.querySelectorAll("button")).find(function (btn) {
+    const txt = (btn.textContent || "").trim();
+    const idStr = (btn.id || "").toLowerCase();
+    return txt.includes("閉じる") || idStr.includes("close");
+  });
+
+  let invBox = document.getElementById("limited-skin-inventory-section");
+  if (!invBox) {
+    invBox = document.createElement("div");
+    invBox.id = "limited-skin-inventory-section";
+    invBox.style.cssText =
+      "margin: 14px 0; padding: 14px; border: 2px solid #3b82f6; border-radius: 12px; background: #eff6ff; text-align: left;";
+  }
+
+  if (closeBtn && closeBtn.parentElement) {
+    closeBtn.parentElement.insertBefore(invBox, closeBtn);
+  } else {
+    innerBox.appendChild(invBox);
+  }
+
+  const ownedIds = getOwnedLimitedBackgroundIds();
+  const equippedId = localStorage.getItem("quizEquippedLimitedBg");
+
+  let inventoryHtml = "";
+  if (ownedIds.length > 0) {
+    inventoryHtml = ownedIds.map(function (id) {
+      const item = LIMITED_BACKGROUND_ARCHIVE[id];
+      if (!item) return "";
+      const isEquipped = (equippedId === id);
+      const actionAttr = isEquipped ? "unequipLimitedBackground()" : "equipLimitedBackground('" + item.id + "')";
+      const btnBg = isEquipped ? "#dc3545" : "#28a745";
+      const btnText = isEquipped ? "装備解除" : "装備する";
+      return (
+        '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; margin-bottom:6px; background:#fff; border-radius:8px; border:1px solid #bfdbfe;">' +
+          '<div style="display:flex; align-items:center; gap:8px;">' +
+            '<span style="width:28px; height:28px; border-radius:6px; background:' + item.cssBackground + '; display:inline-block; border:1px solid #ccc; flex-shrink:0;"></span>' +
+            '<span style="font-weight:bold; font-size:13px;">' + item.name + '</span>' +
+          '</div>' +
+          '<button type="button" onclick="' + actionAttr + '" ' +
+            'style="padding:6px 10px; border:none; border-radius:6px; font-weight:bold; font-size:12px; cursor:pointer; background:' + btnBg + '; color:#fff;">' +
+            btnText +
+          '</button>' +
+        '</div>'
+      );
+    }).join("");
+  } else {
+    inventoryHtml = '<div style="font-size:12px; color:#666;">所持している期間限定スキンはまだありません。</div>';
+  }
+
+  invBox.innerHTML =
+    '<h4 style="margin:0 0 8px 0; color:#1d4ed8; font-size:14px;">✨ 所持中の期間限定背景</h4>' +
+    inventoryHtml;
+}
+
+// ショップボタン・スキンボタンが押されたときにそれぞれの画面を更新
+document.addEventListener("click", function (e) {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const txt = btn.textContent || "";
+  const idStr = btn.id || "";
+  if (idStr.includes("shop") || txt.includes("ショップ")) {
+    setTimeout(renderLimitedShopSection, 50);
+  }
+  if (idStr.includes("skin") || txt.includes("スキン")) {
+    setTimeout(renderLimitedSkinInventory, 50);
+  }
+});
+
+renderLimitedShopSection();
+renderLimitedSkinInventory();
