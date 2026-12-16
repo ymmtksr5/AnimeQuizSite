@@ -3795,23 +3795,17 @@ function clearLimitedCssFromScreen() {
   document.body.style.removeProperty("background-attachment");
 }
 
-// 期間限定背景を適用
+// 期間限定背景を適用（所持している通常スキンは消さずに、見た目だけを期間限定に切り替える）
 function equipLimitedBackground(bgId) {
   const item = LIMITED_BACKGROUND_ARCHIVE[bgId];
   if (!item) return;
 
-  // 1. 通常背景の選択データがあれば解除
-  Object.keys(localStorage).forEach(function (k) {
-    if (
-      k !== "quizEquippedLimitedBg" &&
-      k !== "quizOwnedLimitedBgs" &&
-      (k.toLowerCase().includes("skin") || k.toLowerCase().includes("bg") || k.toLowerCase().includes("theme"))
-    ) {
-      localStorage.removeItem(k);
-    }
-  });
+  // ※ 所持スキン一覧が消えるため、localStorage.removeItem は行わない
 
-  // 2. 期間限定背景を保存＆画面全体へ適用
+  // body に付いている通常背景用の CSS クラスを画面上だけ外す
+  document.body.className = "";
+
+  // 期間限定背景を保存＆画面全体へ適用
   localStorage.setItem("quizEquippedLimitedBg", bgId);
   applyLimitedCssToScreen(item.cssBackground);
 
@@ -4013,3 +4007,287 @@ document.addEventListener("click", function (e) {
 
 renderLimitedShopSection();
 renderLimitedSkinInventory();
+
+// ==========================================
+// ★ 手動セーブデータ「ファイル保存・復元」＆ 不正データ検知システム
+// ==========================================
+
+// 改ざん検知用の署名（ハッシュ）を計算する関数
+function computeSaveFileSignature(dataObj) {
+  const secretSalt = "AnimeQuizSafeBackup_v2_2026";
+  const rawStr = secretSalt + "|" + JSON.stringify(dataObj);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1b873593;
+  for (let i = 0; i < rawStr.length; i++) {
+    const ch = rawStr.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16) + "-" + (h2 >>> 0).toString(16);
+}
+
+// 1. セーブデータをファイル（.json）としてダウンロード保存する関数
+function exportSaveDataToFile() {
+  const payload = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k) continue;
+    // 一時的なBAN画面フラグや切断予約フラグ以外はすべて安全にパック
+    if (k === "quizUserBannedFlag" || k === "quizUserBanReason" || k === "quizPendingDisconnectPenalty") continue;
+    if (
+      k.startsWith("quiz") ||
+      k.includes("Background") ||
+      k.includes("Skin") ||
+      k.includes("Quest") ||
+      k.includes("Ach")
+    ) {
+      payload[k] = localStorage.getItem(k);
+    }
+  }
+
+  const currentPts = (typeof getPoints === "function") ? getPoints() : 0;
+  const currentUsed = (typeof getUsedPoints === "function") ? getUsedPoints() : 0;
+  const playerName = (typeof getPlayerName === "function" ? getPlayerName() : "") || "guest";
+
+  const metaInfo = {
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    playerName: playerName,
+    snapshotPoints: currentPts,
+    snapshotUsedPoints: currentUsed
+  };
+
+  const signature = computeSaveFileSignature({ meta: metaInfo, data: payload });
+
+  const fileObject = {
+    app: "AnimeQuizSaveFile",
+    meta: metaInfo,
+    data: payload,
+    signature: signature
+  };
+
+  const jsonText = JSON.stringify(fileObject, null, 2);
+  const blob = new Blob([jsonText], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+
+  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const safeName = playerName.replace(/[\\/:*?"<>|]/g, "_");
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "anime_quiz_save_" + safeName + "_" + dateStr + ".json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  alert("✅ セーブデータをファイルに保存しました！\n（ファイル名：" + a.download + "）\n※ファイルの中身を編集すると復元できなくなります。");
+}
+
+// 2. ファイルからセーブデータを復元する関数（コード不要・不正データ検知付き）
+function importSaveDataFromFile(file) {
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = async function (e) {
+    try {
+      const parsed = JSON.parse(e.target.result);
+
+      // 基本フォーマットチェック
+      if (!parsed || parsed.app !== "AnimeQuizSaveFile" || !parsed.meta || !parsed.data || !parsed.signature) {
+        alert("🚨 不正なデータを検知しました！\n正しいセーブデータファイルではありません。");
+        return;
+      }
+
+      // ① 改ざん検知チェック（1文字でも書き換えられていたら即ブロック）
+      const expectedSig = computeSaveFileSignature({ meta: parsed.meta, data: parsed.data });
+      if (parsed.signature !== expectedSig) {
+        alert("🚨 不正なデータを検知しました！\nセーブデータファイルが改ざんされているため復元できません。");
+        return;
+      }
+
+      // ② ポイントの急激な増加（+10,000P以上）チェック
+      const nowPts = (typeof getPoints === "function") ? getPoints() : 0;
+      const nowUsed = (typeof getUsedPoints === "function") ? getUsedPoints() : 0;
+      const nowTotal = nowPts + nowUsed;
+
+      const filePts = Number(parsed.meta.snapshotPoints) || 0;
+      const fileUsed = Number(parsed.meta.snapshotUsedPoints) || 0;
+      const fileTotal = filePts + fileUsed;
+
+      const maxLimit = (typeof IMPOSSIBLE_POINTS_LIMIT !== "undefined") ? IMPOSSIBLE_POINTS_LIMIT : 100000;
+
+      if (
+        filePts < 0 ||
+        fileUsed < 0 ||
+        fileTotal >= maxLimit ||
+        (filePts - nowPts) >= 10000 ||
+        (fileTotal - nowTotal) >= 10000
+      ) {
+        alert(
+          "🚨 不正なデータを検知しました！\n" +
+          "ポイントが急激に 10,000 P 以上増加するデータ（または異常値）のため、復元を中止しました。"
+        );
+        return;
+      }
+
+      // ③ 現在のユーザーID（user_id）は維持したまま、セーブ中身だけを安全に復元
+      const currentUid = (typeof getUserId === "function") ? getUserId() : localStorage.getItem("quizUserId");
+
+      Object.keys(parsed.data).forEach(function (k) {
+        if (k === "quizUserId" || k === "quizUserBannedFlag" || k === "quizUserBanReason") return;
+        const val = parsed.data[k];
+        if (val !== null && val !== undefined) {
+          localStorage.setItem(k, String(val));
+        }
+      });
+
+      if (currentUid) {
+        localStorage.setItem("quizUserId", currentUid);
+      }
+
+      // ★ ポイントと使用済みポイントを正規のセキュリティ関数で確実に復元・署名再発行する
+      if (typeof savePointsSecurely === "function") {
+        savePointsSecurely(filePts, fileUsed, false);
+      } else {
+        localStorage.setItem("quizPoints", String(filePts));
+        localStorage.setItem("quizUsedPoints", String(fileUsed));
+      }
+
+      // 画面・背景・ポイント・クラウドを即時更新
+      if (typeof updatePointsDisplay === "function") updatePointsDisplay();
+      if (typeof applySavedBackground === "function") applySavedBackground();
+      if (typeof syncScoreToCloud === "function") syncScoreToCloud();
+      if (typeof saveAllDataToSupabase === "function") saveAllDataToSupabase();
+
+      alert(
+        "🎉 セーブデータの復元が完了しました！\n" +
+        "プレイヤー名：" + (parsed.meta.playerName || "ゲスト") + "\n" +
+        "所持ポイント：" + filePts + " P（使用済み：" + fileUsed + " P）\n" +
+        "最新の状態を反映するため画面を再読み込みします。"
+      );
+      location.reload();
+    } catch (err) {
+      alert("🚨 不正なデータを検知しました！\nファイルの読み込みに失敗しました（壊れているか不正な形式です）。");
+    }
+  };
+  reader.readAsText(file);
+}
+
+// 3. ファイル保存・復元モーダルを開く関数
+function openSaveFileManagerModal() {
+  let modal = document.getElementById("save-file-manager-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "save-file-manager-modal";
+    modal.style.cssText =
+      "position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:9999; padding:16px;";
+    modal.innerHTML =
+      '<div style="background:#fff; border-radius:14px; padding:22px; max-width:380px; width:100%; text-align:center; box-shadow:0 8px 24px rgba(0,0,0,0.2);">' +
+        '<h3 style="margin-top:0; margin-bottom:10px;">💾 セーブデータの保存・復元</h3>' +
+        '<p style="font-size:13px; color:#555; line-height:1.6; margin-bottom:16px;">' +
+          '現在のポイント・スキン・実績などのデータをファイルとして端末に保存できます。<br>' +
+          '復元するときは保存したファイルを選ぶだけでOKです（コード入力は不要です）。' +
+        '</p>' +
+        '<button type="button" id="btn-export-save-file" ' +
+          'style="width:100%; padding:12px; margin-bottom:12px; border:none; border-radius:8px; background:#007bff; color:#fff; font-weight:bold; font-size:15px; cursor:pointer;">' +
+          '📥 セーブデータをファイルに保存する' +
+        '</button>' +
+        '<label style="display:block; width:100%; box-sizing:border-box; padding:12px; margin-bottom:14px; border-radius:8px; background:#28a745; color:#fff; font-weight:bold; font-size:15px; cursor:pointer;">' +
+          '📂 ファイルからデータを復元する' +
+          '<input type="file" id="input-import-save-file" accept=".json,application/json" style="display:none;">' +
+        '</label>' +
+        '<div style="font-size:11px; color:#dc3545; background:#fff5f5; border:1px solid #feb2b2; border-radius:6px; padding:8px; margin-bottom:14px; text-align:left;">' +
+          '🛡️ セキュリティ保護：ファイルの改ざんや、10,000 P 以上の急激なポイント増加が検知された場合は自動的に復元がブロックされます。' +
+        '</div>' +
+        '<button type="button" id="btn-close-save-file-modal" ' +
+          'style="width:100%; padding:10px; border:none; border-radius:8px; background:#e2e8f0; color:#333; font-weight:bold; cursor:pointer;">' +
+          '閉じる' +
+        '</button>' +
+      '</div>';
+    document.body.appendChild(modal);
+
+    document.getElementById("btn-export-save-file").addEventListener("click", exportSaveDataToFile);
+
+    document.getElementById("input-import-save-file").addEventListener("change", function (e) {
+      const f = e.target.files && e.target.files[0];
+      if (f) {
+        importSaveDataFromFile(f);
+        e.target.value = "";
+      }
+    });
+
+    document.getElementById("btn-close-save-file-modal").addEventListener("click", function () {
+      modal.style.display = "none";
+    });
+  }
+  modal.style.display = "flex";
+}
+
+// 4. 「・・・」メニュー内に「💾 データ保存・復元」ボタンを自動追加する
+(function injectSaveFileButtonIntoMoreMenu() {
+  const allButtons = Array.from(document.querySelectorAll("button"));
+  const refBtn = allButtons.find(function (b) {
+    const txt = b.textContent || "";
+    return txt.includes("プロフィール") || txt.includes("お知らせ") || txt.includes("お問い合わせ") || txt.includes("実績");
+  });
+
+  if (refBtn && refBtn.parentElement && !document.getElementById("open-save-file-menu-btn")) {
+    const saveMenuBtn = document.createElement("button");
+    saveMenuBtn.id = "open-save-file-menu-btn";
+    saveMenuBtn.type = "button";
+    saveMenuBtn.className = refBtn.className || "btn";
+    saveMenuBtn.style.cssText = "margin-bottom: 8px; background-color: #6f42c1; color: #fff; font-weight: bold;";
+    saveMenuBtn.textContent = "💾 データ保存・復元（ファイル）";
+    saveMenuBtn.onclick = function () {
+      const parentModal = refBtn.parentElement.closest("[id*='modal'], [class*='modal']");
+      if (parentModal) parentModal.classList.add("hidden");
+      openSaveFileManagerModal();
+    };
+    refBtn.parentElement.insertBefore(saveMenuBtn, refBtn.nextSibling);
+  }
+})();
+
+// ==========================================
+// ★ 「・・・」メニューのプロフィール＆データ保存・復元ボタンの動作設定
+// ==========================================
+(function bindMoreMenuCustomButtons() {
+  const moreMenuModal = document.getElementById("more-menu-modal");
+  const profileBtn = document.getElementById("open-profile-menu-btn");
+  const saveFileBtn = document.getElementById("open-save-file-menu-btn");
+
+  if (profileBtn) {
+    profileBtn.addEventListener("click", function () {
+      if (moreMenuModal) moreMenuModal.classList.add("hidden");
+      if (typeof openProfileSettingsModal === "function") openProfileSettingsModal();
+    });
+  }
+
+  if (saveFileBtn) {
+    saveFileBtn.addEventListener("click", function () {
+      if (moreMenuModal) moreMenuModal.classList.add("hidden");
+      if (typeof openSaveFileManagerModal === "function") openSaveFileManagerModal();
+    });
+  }
+})();
+
+// ==========================================
+// ★ 1000P以上のランキング同期を確実にするパッチ
+// ==========================================
+const _origSyncScoreToCloud = syncScoreToCloud;
+syncScoreToCloud = function () {
+  if (typeof _origSyncScoreToCloud === "function") {
+    _origSyncScoreToCloud();
+  }
+  const name = (typeof getPlayerName === "function") ? getPlayerName() : "";
+  if (!name) return;
+  const totalPoints = getPoints() + getUsedPoints();
+  if (totalPoints >= 1000 && totalPoints < 1000000) {
+    supabaseClient
+      .from("ranking")
+      .update({ points: totalPoints, updated_at: new Date().toISOString() })
+      .eq("user_id", getUserId())
+      .then(() => {});
+  }
+};
