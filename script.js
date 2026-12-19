@@ -3723,7 +3723,7 @@ const LIMITED_BACKGROUND_ARCHIVE = {
     price: 50,
     cssBackground: "linear-gradient(135deg, #0f2027 0%, #203a43 45%, #2c5364 75%, #1abc9c 100%)",
     isLimited: true,
-    isCurrentlyOnSale: true // ★ 販売終了にしたいときはここを false にするだけ！
+    isCurrentlyOnSale: false // ★ 販売終了にしたいときはここを false にするだけ！
   },
   "limited_sakura_night_2026": {
     id: "limited_sakura_night_2026",
@@ -3732,7 +3732,15 @@ const LIMITED_BACKGROUND_ARCHIVE = {
     cssBackground: "linear-gradient(135deg, #1a103c 0%, #4a154b 50%, #ff758c 100%)",
     isLimited: true,
     isCurrentlyOnSale: true
-  }
+  },
+    "limited_IMPOSSIBLE_2026": {
+    id: "limited_IMPOSSIBLE_2026",
+    name: "❓【期間限定】ザ インポッシブル",
+    price: 10000,
+    cssBackground: "linear-gradient(135deg,　#1500ff 75%, #8400ff 75%, #ff00b3 75%,)",
+    isLimited: true,
+    isCurrentlyOnSale: true // ★ 販売終了にしたいときはここを false にするだけ！
+  },
 };
 
 function getOwnedLimitedBackgroundIds() {
@@ -4292,3 +4300,415 @@ syncScoreToCloud = function () {
       .then(() => {});
   }
 };
+
+// ==========================================
+// ★ イベント達成報酬スキンのマスター定義（スキン画面のインベントリと自動連携）
+// ==========================================
+const EVENT_REWARD_SKINS = {
+  "event_reward_holynight_2026": {
+    id: "event_reward_holynight_2026",
+    name: "🎁【イベント達成報酬】聖夜のゴールドイルミネーション",
+    price: 0,
+    cssBackground: "linear-gradient(135deg, #0b132b 0%, #1c2541 45%, #b5838d 80%, #ffd166 100%)",
+    isLimited: true,
+    isCurrentlyOnSale: false // ショップには並ばないイベント限定非売品
+  },
+  "event_reward_sunrise_2027": {
+    id: "event_reward_sunrise_2027",
+    name: "🌅【イベント達成報酬】初日の出プレミアムゴールド",
+    price: 0,
+    cssBackground: "linear-gradient(135deg, #2b1055 0%, #d90429 45%, #ff9f1c 80%, #fff3b0 100%)",
+    isLimited: true,
+    isCurrentlyOnSale: false
+  }
+};
+
+// LIMITED_BACKGROUND_ARCHIVE にもイベント報酬スキンを合流させ、スキン画面から装備できるようにする
+if (typeof LIMITED_BACKGROUND_ARCHIVE !== "undefined") {
+  Object.assign(LIMITED_BACKGROUND_ARCHIVE, EVENT_REWARD_SKINS);
+}
+
+// ==========================================
+// ★ みんなで協力！開催中イベント一覧 ＆ 寄付・達成報酬配布システム
+// ==========================================
+
+let selectedCoopEventId = null;
+
+// 1. ホーム画面の一番下に「イベント」ボタンを配置
+(function injectCoopEventButtonOnHome() {
+  const startContainer =
+    document.getElementById("start-screen") ||
+    document.getElementById("startScreen") ||
+    document.querySelector(".start-screen") ||
+    Array.from(document.querySelectorAll("div")).find(function (el) {
+      const txt = el.textContent || "";
+      return txt.includes("クイズスタート") || txt.includes("ランキング") || txt.includes("ショップ");
+    });
+
+  if (!startContainer || document.getElementById("open-coop-event-btn")) return;
+
+  const eventBtn = document.createElement("button");
+  eventBtn.id = "open-coop-event-btn";
+  eventBtn.type = "button";
+  eventBtn.className = "btn";
+  eventBtn.style.cssText =
+    "width: 100%; margin-top: 12px; background: linear-gradient(135deg, #ff6b6b 0%, #f06595 100%); color: #fff; font-weight: bold; font-size: 16px; box-shadow: 0 4px 10px rgba(240,101,149,0.3);";
+  eventBtn.textContent = "🎪 イベント";
+  eventBtn.addEventListener("click", openCoopEventModal);
+
+  startContainer.appendChild(eventBtn);
+})();
+
+// 2. イベントモーダルを初期化・表示
+async function openCoopEventModal() {
+  let modal = document.getElementById("coop-event-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "coop-event-modal";
+    modal.style.cssText =
+      "position:fixed; inset:0; background:rgba(0,0,0,0.65); display:flex; align-items:center; justify-content:center; z-index:9999; padding:16px;";
+    modal.innerHTML =
+      '<div style="background:#fff; border-radius:16px; padding:22px; max-width:420px; width:100%; max-height:85vh; overflow-y:auto; text-align:center; box-shadow:0 10px 28px rgba(0,0,0,0.25);">' +
+
+        // ▼ 画面A：開催中のイベント一覧ビュー
+        '<div id="coop-event-list-view">' +
+          '<div style="display:inline-block; background:#fff0f6; color:#d6336c; font-weight:bold; font-size:12px; padding:4px 10px; border-radius:999px; margin-bottom:6px;">EVENTS</div>' +
+          '<h3 style="margin:0 0 12px 0; font-size:18px;">🎪 開催中のイベント一覧</h3>' +
+          '<p style="font-size:12px; color:#666; margin:0 0 14px 0;">一度でも寄付して目標達成すると限定スキンがもらえます！</p>' +
+          '<div id="coop-event-list-container" style="text-align:left; margin-bottom:16px;">読み込み中...</div>' +
+          '<button type="button" id="coop-list-close-btn" ' +
+            'style="width:100%; padding:10px; border:none; border-radius:8px; background:#e9ecef; color:#333; font-weight:bold; cursor:pointer;">' +
+            '閉じる' +
+          '</button>' +
+        '</div>' +
+
+        // ▼ 画面B：選択したイベントの詳細・参加（寄付）ビュー
+        '<div id="coop-event-detail-view" style="display:none;">' +
+          '<div id="coop-event-badge" style="display:inline-block; background:#fff0f6; color:#d6336c; font-weight:bold; font-size:12px; padding:4px 10px; border-radius:999px; margin-bottom:8px;">開催中</div>' +
+          '<h3 id="coop-event-title" style="margin:0 0 8px 0; font-size:18px;">読み込み中...</h3>' +
+          '<p id="coop-event-desc" style="font-size:13px; color:#555; margin:0 0 12px 0; line-height:1.5;"></p>' +
+
+          // 達成報酬スキンプレビュー枠
+          '<div id="coop-event-reward-box" style="display:none; background:#fff9db; border:1px solid #fcc419; border-radius:10px; padding:10px; margin-bottom:14px; text-align:left;">' +
+            '<div style="font-size:11px; font-weight:bold; color:#e67700; margin-bottom:4px;">🏆 目標達成報酬（1回以上寄付した参加者全員に配布）</div>' +
+            '<div style="display:flex; align-items:center; gap:8px;">' +
+              '<span id="coop-reward-preview-swatch" style="width:28px; height:28px; border-radius:6px; border:1px solid #ccc; flex-shrink:0;"></span>' +
+              '<span id="coop-reward-preview-name" style="font-size:13px; font-weight:bold; color:#212529;"></span>' +
+            '</div>' +
+          '</div>' +
+
+          // 進捗ゲージ枠
+          '<div style="background:#f8f9fa; border:2px solid #fcc2d7; border-radius:12px; padding:14px; margin-bottom:16px;">' +
+            '<div style="font-size:12px; color:#868e96; font-weight:bold; margin-bottom:4px;">みんなの合計寄付ポイント</div>' +
+            '<div id="coop-event-progress-text" style="font-size:24px; font-weight:bold; color:#d6336c; margin-bottom:8px;">0 / 1000 P</div>' +
+            '<div style="width:100%; height:16px; background:#e9ecef; border-radius:999px; overflow:hidden;">' +
+              '<div id="coop-event-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #ff6b6b, #f06595); transition:width 0.4s ease;"></div>' +
+            '</div>' +
+            '<div id="coop-event-status-badge" style="margin-top:8px; font-size:13px; font-weight:bold; color:#495057;"></div>' +
+            '<div id="coop-my-donation-status" style="margin-top:6px; font-size:12px; color:#0b7285; font-weight:bold;"></div>' +
+          '</div>' +
+
+          '<div style="margin-bottom:14px;">' +
+            '<div style="font-size:12px; color:#555; margin-bottom:6px;">あなたの所持ポイント：<strong id="coop-event-my-points">0</strong> P</div>' +
+            '<div style="display:flex; gap:8px; justify-content:center;">' +
+              '<select id="coop-donate-amount-select" style="padding:10px; border-radius:8px; border:1px solid #ced4da; font-size:15px; font-weight:bold;">' +
+                '<option value="10">10 P</option>' +
+                '<option value="50">50 P</option>' +
+                '<option value="100">100 P</option>' +
+                '<option value="500">500 P</option>' +
+              '</select>' +
+              '<button type="button" id="coop-donate-submit-btn" ' +
+                'style="flex:1; padding:10px 14px; border:none; border-radius:8px; background:#e64980; color:#fff; font-weight:bold; font-size:15px; cursor:pointer;">' +
+                '💝 ポイントを寄付する' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div style="display:flex; gap:8px;">' +
+            '<button type="button" id="coop-back-to-list-btn" ' +
+              'style="flex:1; padding:10px; border:none; border-radius:8px; background:#dee2e6; color:#333; font-weight:bold; cursor:pointer;">' +
+              '← 一覧に戻る' +
+            '</button>' +
+            '<button type="button" id="coop-detail-close-btn" ' +
+              'style="flex:1; padding:10px; border:none; border-radius:8px; background:#e9ecef; color:#333; font-weight:bold; cursor:pointer;">' +
+              '閉じる' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+
+      '</div>';
+    document.body.appendChild(modal);
+
+    document.getElementById("coop-donate-submit-btn").addEventListener("click", handleCoopPointDonation);
+    document.getElementById("coop-back-to-list-btn").addEventListener("click", showCoopEventListView);
+    document.getElementById("coop-list-close-btn").addEventListener("click", function () {
+      modal.style.display = "none";
+    });
+    document.getElementById("coop-detail-close-btn").addEventListener("click", function () {
+      modal.style.display = "none";
+    });
+  }
+
+  modal.style.display = "flex";
+  await showCoopEventListView();
+}
+
+// 3. 目標達成かつ自分が1回以上寄付している場合に、限定スキンを自動付与するチェック関数
+async function checkAndGrantCoopEventRewards() {
+  if (typeof supabaseClient === "undefined" || typeof getUserId !== "function") return;
+  const uid = getUserId();
+  if (!uid) return;
+
+  // 自分が寄付したことのあるイベント一覧を取得
+  const { data: myDonations } = await supabaseClient
+    .from("coop_event_donors")
+    .select("event_id, donated_points")
+    .eq("user_id", uid)
+    .gt("donated_points", 0);
+
+  if (!myDonations || myDonations.length === 0) return;
+
+  const donatedEventIds = myDonations.map(function (d) { return d.event_id; });
+
+  // 該当イベントの現在進捗・目標・報酬スキンIDを取得
+  const { data: events } = await supabaseClient
+    .from("coop_events")
+    .select("event_id, title, current_points, target_points, reward_skin_id")
+    .in("event_id", donatedEventIds);
+
+  if (!events || events.length === 0) return;
+
+  const ownedIds = (typeof getOwnedLimitedBackgroundIds === "function") ? getOwnedLimitedBackgroundIds() : [];
+  let newlyGrantedNames = [];
+
+  events.forEach(function (ev) {
+    const cur = Number(ev.current_points) || 0;
+    const tgt = Math.max(1, Number(ev.target_points) || 1000);
+    const skinId = ev.reward_skin_id;
+
+    // 目標達成済み ＆ 報酬スキンが存在 ＆ まだ未所持なら自動配布！
+    if (cur >= tgt && skinId && EVENT_REWARD_SKINS[skinId] && !ownedIds.includes(skinId)) {
+      ownedIds.push(skinId);
+      newlyGrantedNames.push(EVENT_REWARD_SKINS[skinId].name);
+    }
+  });
+
+  if (newlyGrantedNames.length > 0) {
+    localStorage.setItem("quizOwnedLimitedBgs", JSON.stringify(ownedIds));
+    if (typeof renderLimitedSkinInventory === "function") renderLimitedSkinInventory();
+    alert(
+      "🎉 イベント目標達成報酬が届きました！！\n\n" +
+      "寄付へのご参加ありがとうございます！以下の限定スキンが「スキン」画面に配布されました：\n" +
+      newlyGrantedNames.join("\n")
+    );
+  }
+}
+
+// 4. 開催中のイベント一覧を表示する関数
+// 4. 開催中のイベント一覧を表示する関数
+async function showCoopEventListView() {
+  selectedCoopEventId = null;
+  document.getElementById("coop-event-list-view").style.display = "block";
+  document.getElementById("coop-event-detail-view").style.display = "none";
+
+  // 一覧を開いたタイミングでも達成報酬を自動チェック＆配布
+  await checkAndGrantCoopEventRewards();
+
+  const listContainer = document.getElementById("coop-event-list-container");
+  listContainer.innerHTML = '<div style="text-align:center; padding:20px; color:#666;">開催中のイベントを読み込み中...</div>';
+
+  const { data: events, error } = await supabaseClient
+    .from("coop_events")
+    .select("*")
+    .eq("is_active", true)
+    .order("updated_at", { ascending: false });
+
+  if (error) {
+    listContainer.innerHTML = '<div style="color:#dc3545; padding:12px;">イベントの読み込みに失敗しました。</div>';
+    return;
+  }
+
+  if (!events || events.length === 0) {
+    listContainer.innerHTML = '<div style="text-align:center; padding:20px; color:#666;">現在開催中のイベントはありません。</div>';
+    return;
+  }
+
+  listContainer.innerHTML = events.map(function (ev) {
+    const cur = Number(ev.current_points) || 0;
+    const tgt = Math.max(1, Number(ev.target_points) || 1000);
+    const pct = Math.min(100, Math.floor((cur / tgt) * 100));
+    const isCleared = cur >= tgt;
+    const badge = isCleared ? "✅ 達成済み" : (ev.badge_text || "開催中");
+    const rewardSkin = ev.reward_skin_id ? EVENT_REWARD_SKINS[ev.reward_skin_id] : null;
+    const rewardLine = rewardSkin
+      ? '<div style="font-size:11px; color:#e67700; font-weight:bold; margin-bottom:8px;">🎁 達成報酬：' + rewardSkin.name + '</div>'
+      : '';
+
+    return (
+      '<div style="border:2px solid ' + (isCleared ? "#8ce99a" : "#fcc2d7") + '; border-radius:12px; padding:14px; margin-bottom:10px; background:' + (isCleared ? "#f4fce3" : "#fff9db") + ';">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">' +
+          '<span style="background:' + (isCleared ? "#2b8a3e" : "#e64980") + '; color:#fff; font-size:11px; font-weight:bold; padding:2px 8px; border-radius:999px;">' + badge + '</span>' +
+          '<span style="font-size:12px; font-weight:bold; color:#d6336c;">' + cur + ' / ' + tgt + ' P（' + pct + '%）</span>' +
+        '</div>' +
+        '<div style="font-weight:bold; font-size:15px; color:#212529; margin-bottom:4px;">' + ev.title + '</div>' +
+        '<div style="font-size:12px; color:#555; margin-bottom:6px;">' + (ev.description || "") + '</div>' +
+        rewardLine +
+        '<div style="width:100%; height:8px; background:#e9ecef; border-radius:999px; overflow:hidden; margin-bottom:10px;">' +
+          '<div style="width:' + pct + '%; height:100%; background:' + (isCleared ? "#40c057" : "#f06595") + ';"></div>' +
+        '</div>' +
+        '<button type="button" onclick="openCoopEventDetail(\'' + ev.event_id + '\')" ' +
+          'style="width:100%; padding:9px; border:none; border-radius:8px; background:#e64980; color:#fff; font-weight:bold; font-size:14px; cursor:pointer;">' +
+          '🎯 このイベントに参加する' +
+        '</button>' +
+      '</div>'
+    );
+  }).join("");
+}
+// 5. 選択したイベントの詳細画面を開く関数
+async function openCoopEventDetail(eventId) {
+selectedCoopEventId = eventId;
+document.getElementById("coop-event-list-view").style.display = "none";
+document.getElementById("coop-event-detail-view").style.display = "block";
+await refreshCoopEventProgress();
+}
+// 6. 選択中イベントの最新進捗＆自分の参加状況を取得して画面に反映
+async function refreshCoopEventProgress() {
+if (!selectedCoopEventId) return;
+const uid = getUserId();
+const myPts = (typeof getPoints === "function") ? getPoints() : 0;
+const myPtsEl = document.getElementById("coop-event-my-points");
+if (myPtsEl) myPtsEl.textContent = myPts;
+const { data, error } = await supabaseClient
+.from("coop_events")
+.select("*")
+.eq("event_id", selectedCoopEventId)
+.maybeSingle();
+if (error || !data) {
+document.getElementById("coop-event-title").textContent = "⚠️ イベント情報の取得に失敗しました";
+return;
+}
+// 自分の累計寄付額を取得して参加資格を表示
+const { data: myDonorRow } = await supabaseClient
+.from("coop_event_donors")
+.select("donated_points")
+.eq("event_id", selectedCoopEventId)
+.eq("user_id", uid)
+.maybeSingle();
+const myDonated = myDonorRow ? (Number(myDonorRow.donated_points) || 0) : 0;
+const myStatusEl = document.getElementById("coop-my-donation-status");
+if (myStatusEl) {
+myStatusEl.textContent = (myDonated > 0)
+? "✅ 参加済み（あなたの累計寄付：" + myDonated + " P ／ 報酬配布対象）"
+: "⚠️ 未参加（1回以上寄付すると達成報酬の対象になります）";
+myStatusEl.style.color = (myDonated > 0) ? "#2b8a3e" : "#e67700";
+}
+// 報酬スキンプレビューを表示
+const rewardBox = document.getElementById("coop-event-reward-box");
+const rewardSkin = data.reward_skin_id ? EVENT_REWARD_SKINS[data.reward_skin_id] : null;
+if (rewardBox && rewardSkin) {
+rewardBox.style.display = "block";
+document.getElementById("coop-reward-preview-swatch").style.background = rewardSkin.cssBackground;
+document.getElementById("coop-reward-preview-name").textContent = rewardSkin.name;
+} else if (rewardBox) {
+rewardBox.style.display = "none";
+}
+const current = Number(data.current_points) || 0;
+const target = Math.max(1, Number(data.target_points) || 1000);
+const pct = Math.min(100, Math.floor((current / target) * 100));
+document.getElementById("coop-event-badge").textContent = data.badge_text || "開催中";
+document.getElementById("coop-event-title").textContent = data.title;
+document.getElementById("coop-event-desc").textContent = data.description || "";
+document.getElementById("coop-event-progress-text").textContent = current + " / " + target + " P";
+document.getElementById("coop-event-progress-bar").style.width = pct + "%";
+const badgeEl = document.getElementById("coop-event-status-badge");
+if (current >= target) {
+badgeEl.textContent = "🎉 目標達成おめでとうございます！！（100%完了）";
+badgeEl.style.color = "#2b8a3e";
+} else {
+badgeEl.textContent = "達成率：" + pct + "%（あと " + (target - current) + " P で目標達成！）";
+badgeEl.style.color = "#495057";
+}
+// 達成済みなら報酬付与チェックを実行
+await checkAndGrantCoopEventRewards();
+}
+// 7. 「ポイントを寄付する」ボタンを押したときの処理（参加者記録＋達成時の即時報酬配布）
+async function handleCoopPointDonation() {
+if (!selectedCoopEventId) return;
+const selectEl = document.getElementById("coop-donate-amount-select");
+const donateAmount = selectEl ? (parseInt(selectEl.value, 10) || 10) : 10;
+const currentPts = (typeof getPoints === "function") ? getPoints() : 0;
+if (currentPts < donateAmount) {
+alert("❌ 所持ポイントが足りません！（現在：" + currentPts + " P）");
+return;
+}
+if (!confirm("このイベントに " + donateAmount + " P を寄付しますか？\n（※目標達成時に限定スキンが配布されます）")) {
+return;
+}
+const submitBtn = document.getElementById("coop-donate-submit-btn");
+submitBtn.disabled = true;
+submitBtn.textContent = "寄付中...";
+const uid = getUserId();
+const pName = (typeof getPlayerName === "function" ? getPlayerName() : "") || "ゲスト";
+// 1) 参加者テーブル（coop_event_donors）に自分の寄付実績を記録（upsert）
+const { data: prevDonor } = await supabaseClient
+.from("coop_event_donors")
+.select("donated_points")
+.eq("event_id", selectedCoopEventId)
+.eq("user_id", uid)
+.maybeSingle();
+const nextUserDonated = (prevDonor ? (Number(prevDonor.donated_points) || 0) : 0) + donateAmount;
+const { error: donorErr } = await supabaseClient
+.from("coop_event_donors")
+.upsert(
+{
+event_id: selectedCoopEventId,
+user_id: uid,
+player_name: pName,
+donated_points: nextUserDonated,
+updated_at: new Date().toISOString()
+},
+{ onConflict: "event_id,user_id" }
+);
+if (donorErr) {
+submitBtn.disabled = false;
+submitBtn.textContent = "💝 ポイントを寄付する";
+alert("参加記録の保存に失敗しました：" + donorErr.message);
+return;
+}
+// 2) イベント全体の合計進捗を加算
+const { data: latestEvent, error: fetchErr } = await supabaseClient
+.from("coop_events")
+.select("current_points, target_points")
+.eq("event_id", selectedCoopEventId)
+.maybeSingle();
+if (fetchErr || !latestEvent) {
+submitBtn.disabled = false;
+submitBtn.textContent = "💝 ポイントを寄付する";
+alert("通信エラーが発生しました。もう一度お試しください。");
+return;
+}
+const newTotal = (Number(latestEvent.current_points) || 0) + donateAmount;
+const { error: updateErr } = await supabaseClient
+.from("coop_events")
+.update({
+current_points: newTotal,
+updated_at: new Date().toISOString()
+})
+.eq("event_id", selectedCoopEventId);
+submitBtn.disabled = false;
+submitBtn.textContent = "💝 ポイントを寄付する";
+if (updateErr) {
+alert("寄付の送信に失敗しました：" + updateErr.message);
+return;
+}
+// 3) 自分の所持ポイントを減らし、使用済みポイントへ加算
+if (typeof savePointsSecurely === "function" && typeof getUsedPoints === "function") {
+savePointsSecurely(currentPts - donateAmount, getUsedPoints() + donateAmount, false);
+if (typeof updatePointsDisplay === "function") updatePointsDisplay();
+if (typeof syncScoreToCloud === "function") syncScoreToCloud();
+}
+alert("💝 " + donateAmount + " P を寄付しました！\n参加資格が登録されました！");
+await refreshCoopEventProgress();
+}
+// サイト起動時にも、自分が寄付したイベントが達成されていたら自動で限定スキンを配布！
+checkAndGrantCoopEventRewards();
